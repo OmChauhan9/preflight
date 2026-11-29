@@ -11,7 +11,7 @@ A curated, hand-verified benchmark corpus of **35 real GitHub Pull Request CI ru
 | **Total Benchmark Cases** | **35** | 25 failed (`fail-01` .. `fail-25`), 10 passing (`pass-01` .. `pass-10`) |
 | **JavaScript / TypeScript Cases** | **14** | 9 failed, 5 passing across 5 repositories |
 | **Python Cases** | **21** | 16 failed, 5 passing across 5 repositories |
-| **Locally Reproduced Anchor Cases** | **2** | `expressjs/express#7531` (`fail-01`), `pallets/werkzeug#3269` (`fail-10`) — see [`bench/REPRO.md`](./REPRO.md) |
+| **Manually Reproduced Anchor Cases** | **2** | `expressjs/express#7531` (`fail-01`), `pallets/werkzeug#3269` (`fail-10`): manual scoped reproductions (not executed by Preflight; Preflight's allowlist would refuse these commands against these repos' workflows); see [`bench/REPRO.md`](./REPRO.md) |
 
 ### Repository & Language Coverage
 
@@ -72,7 +72,7 @@ Every file in `bench/cases/` conforms to the following schema:
 ```
 
 - **`status`**: `"fail"` for failing CI runs or `"pass"` for passing CI runs.
-- **`failing_job`**, **`failing_command`**, **`log_excerpt`**: Populated with exact CI job name, workflow command from `.github/workflows/*.yml`, and verbatim 10–35 line CI log excerpt for `"fail"` cases; `null` for `"pass"` cases.
+- **`failing_job`**, **`failing_command`**, **`log_excerpt`**: Populated with exact CI job name, workflow command from `.github/workflows/*.yml` or the command run by a workflow action (e.g. `pre-commit/action`), and verbatim 10–35 line CI log excerpt for `"fail"` cases; `null` for `"pass"` cases.
 - **`root_cause_label`**: For `"fail"` cases, prefixed with category (`unit_test:`, `typecheck:`, or `lint_format:`) followed by the exact file, symbol/line, and failure cause introduced by the PR diff. For `"pass"` cases, prefixed with `passing:` followed by a concise summary of the verified code change.
 - **`label_verified`**: Records explicit dual verification against both the CI failure log (`checked_against_log: true`) and the PR patch (`checked_against_diff: true`), with a 1-sentence link in `notes`.
 
@@ -96,9 +96,9 @@ From the 37 raw failed PR candidates fetched from GitHub Actions, **12 candidate
 
 ---
 
-## Locally Reproduced Failing Cases
+## Manually Reproduced Failing Cases
 
-Two anchor cases in this corpus have been locally reproduced end-to-end by checking out their exact `head_sha` and executing their failing CI test commands:
+Two anchor cases in this corpus have manual scoped reproductions (not executed by Preflight; Preflight's allowlist would refuse these commands against these repos' workflows), made by checking out their exact `head_sha` and running a scoped form of their failing CI test command by hand:
 
 - **`fail-01-express-pr-7531`** (`expressjs/express` PR `#7531`, commit `5ebf19adabb6e0741eda1fecadecee9f6543ba49`)
 - **`fail-10-werkzeug-pr-3269`** (`pallets/werkzeug` PR `#3269`, commit `bb9c27fb2d425c70977b304b18b448d6525c800f`)
@@ -124,17 +124,29 @@ The latest committed live triage benchmark run is archived in [`bench/results/su
 - **Timestamp:** `2026-11-26T17:06:10.089Z`
 - **Machine & Runtime Record:** Apple M3 Pro (11-core CPU, `arm64`), 18 GiB unified memory, macOS `26.5.2` (Darwin `25.5.0`), Node.js `v26.13.0`, npm `11.20.0`
 - **Provider / Model:** `gemini` / `gemini-3.5-flash-lite` (`https://generativelanguage.googleapis.com/v1beta/openai`)
-- **Mode:** `triage` (static Stage 2 `Think` + Stage 3 workflow-derived allowlist validation against case metadata and the curated per-repo `REPO_BASELINE_COMMANDS` table in `src/bench/scorer.ts` — without checking out target repositories or injecting unified diff hunks; distinct from full local checkout and subprocess execution)
+- **Mode:** `triage` (static Stage 2 `Think` + Stage 3 allowlist validation against a hand-curated per-repo baseline table (`src/bench/scorer.ts`), which includes commands absent from the repos' workflows — without checking out target repositories or injecting unified diff hunks; distinct from full local checkout and subprocess execution)
 
 | Metric | Value |
 | :--- | :--- |
 | **Total Cases** | `35` (`25` failed, `10` passing across 10 JS/TS & Python repos) |
-| **Caught (exact allowlisted failing CI command)** | **`15 / 25` (`60.0%`)** (`typecheck`: `5 / 5`, `lint_format`: `7 / 7`, `unit_test`: `3 / 13`) |
+| **Caught (an allowlisted command matching (or scoped from) the failing CI command)** | **`15 / 25` (`60.0%`)** (`typecheck`: `5 / 5`, `lint_format`: `7 / 7`, `unit_test`: `3 / 13`) |
 | **Target Hit (diagnostic, `root_cause_label`)** | **`22 / 25` (`88.0%`)** (`typecheck`: `5 / 5`, `lint_format`: `5 / 7`, `unit_test`: `12 / 13`) |
-| **Missed** | **`10 / 25` (`40.0%`)** (all 10 in `unit_test`, where the model chose an allowlisted scoped runner such as `npm test <file>`, `pnpm test`, or `pytest <file>` instead of the CI wrapper) |
+| **Missed** | **`10 / 25` (`40.0%`)** (all 10 in `unit_test`, where the model chose a scoped runner allowlisted by the bench table, such as `npm test <file>`, `pnpm test`, or `pytest <file>` instead of the CI wrapper) |
 | **Static-Triage False Alarms (passing PRs)** | **`10 / 10` (`100.0%`)** (`likely_failures.length > 0` without diff hunks or command execution) |
 | **Allowlist Refusals** | **`3`** (`fail-08`, `fail-21`, `pass-03`) |
 | **Errors** | **`0`** |
 | **Latency & Throughput** | Median wall **`2,218.9 ms`** (`p95`: `4,344.1 ms`), median think `2,218.4 ms`, median **`93.7 tok/s`** |
+| **No-LLM baseline** (propose every baseline command, list every changed file) | `25/25` caught, `25/25` target hit, `10/10` false alarms |
+
+Replayed against the repos' actual workflow files at each case's head SHA, the same predictions catch 11/25 with 44 refusals; the model saw the bench table in its prompt, so this replay is indicative, not a re-run.
+
+Target Hit (22/25) can't be re-scored from the committed results.json, which stores only likelyFailureCount; future runs also persist likely_failures.
+
+Reproduce the no-LLM baseline row (no LLM calls) from the repository root:
+
+```bash
+npm ci && npm run build
+node bench/scripts/no-llm-baseline.mjs
+```
 
 > **Honesty Note:** Static `mode: triage` reports `10 / 10` false alarms on passing PRs because the model sees only changed file paths and baseline CI commands — never diff hunks or subprocess outputs. In real `preflight check` runs, pass/fail verdicts come 100% from executed allowlisted subprocess exit codes, never from LLM triage predictions alone.

@@ -1,6 +1,6 @@
 # Preflight
 
-**Local-first, $0 CI pre-checks and failure diagnosis for developers and AI coding agents.**
+**Local-first CI pre-checks and failure diagnosis for developers and AI coding agents. No API cost with the default local Ollama model.**
 
 [![CI](https://github.com/OmChauhan9/preflight/actions/workflows/ci.yml/badge.svg)](https://github.com/OmChauhan9/preflight/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
@@ -9,7 +9,7 @@
 
 AI coding agents and developers iterate in seconds, push a branch or open a pull request, and then wait minutes for GitHub Actions to fail on a scoped unit test, typecheck, or lint rule broken by their diff. Running the entire CI suite locally after every edit is too slow; skipping checks entirely produces broken PRs.
 
-**Preflight** closes that loop in seconds at **$0 cost**. Before you or your agent pushes code, Preflight inspects your local `git diff`, static import graph, and `.github/workflows/*.yml` definitions, asks an OpenAI-compatible LLM (defaulting to local **Ollama** with `qwen2.5-coder:7b`) which CI jobs and scoped commands are affected, executes only those workflow-derived commands locally with `shell: false`, and reports the real subprocess exit codes and speed telemetry. When remote CI has already failed, `preflight explain` diagnoses the failure log against your diff, proposes a minimal patch, and optionally reproduces the allowlisted command locally.
+**Preflight** aims to close that loop before you push, with no API cost on its default local Ollama model. LLM triage took a median 2.2 s on Gemini (`mode: triage`); full-loop and default-Ollama latency not yet measured. Before you or your agent pushes code, Preflight inspects your local `git diff`, static import graph, and `.github/workflows/*.yml` definitions, asks an OpenAI-compatible LLM (defaulting to local **Ollama** with `qwen2.5-coder:7b`) which CI jobs and scoped commands are affected, executes only those workflow-derived commands locally with `shell: false`, and reports the real subprocess exit codes and speed telemetry. When remote CI has already failed, `preflight explain` diagnoses the failure log against your diff, proposes a minimal patch, and optionally reproduces the allowlisted command locally.
 
 ---
 
@@ -18,8 +18,8 @@ AI coding agents and developers iterate in seconds, push a branch or open a pull
 > **An LLM decides *what* to check from your `git diff`, import graph, and `.github/workflows/*.yml`; real allowlisted scoped CI commands decide pass or fail via actual subprocess exit codes. Preflight never claims "CI will pass" — only "these checks passed" or "these checks failed".**
 
 - **LLM for triage & diagnosis only:** The model maps a diff and workflow definition to the highest-signal subset of checks, or diagnoses a failure log.
-- **Strict workflow-derived allowlist (`shell: false`):** Every command proposed by the model must match a tool and subcommand already defined in `.github/workflows/*.yml` (only narrowing scope to safe repository-relative file paths or test filters). Unapproved binaries, shell chaining, redirection, dangerous flags, or path traversal are refused without execution and logged.
-- **100% exit-code-driven verdicts:** Every pass/fail result maps 1:1 to a real subprocess exit code executed in your working tree — or reports `no_checks_run` (`"no allowlisted checks were executed"`) rather than a false pass when no valid CI workflow commands run (exiting `0` so empty diffs or repos without workflows do not block pushes).
+- **Strict workflow-derived allowlist (`shell: false`):** Every command proposed by the model must match a tool and subcommand already defined in `.github/workflows/*.yml` (only narrowing scope to safe repository-relative file paths; test-name filter flags only when CI already uses them). Unapproved binaries, shell chaining, redirection, dangerous flags, or path traversal are refused without execution and logged.
+- **100% exit-code-driven verdicts:** Every pass/fail result maps 1:1 to a real subprocess exit code executed in your working tree — or reports `no_checks_run` (`"no allowlisted checks were executed"`) rather than a pass when no allowlisted checks were executed (none proposed, or all refused). `no_checks_run` exits `0`, even when files changed, so empty diffs or repos without workflows do not block pushes.
 
 ---
 
@@ -52,11 +52,12 @@ AI coding agents and developers iterate in seconds, push a branch or open a pull
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ 3. VERIFY (Plain Code — Safe Subprocess Execution, shell: false)        │
 │    • Enforce workflow-derived command allowlist (same tool + subcommand,│
-│      narrower safe paths / test filters only)                           │
+│      narrower safe file paths only)                                     │
 │    • Refuse & log any unapproved command, flag, or shell metacharacter  │
 │    • Run approved commands with per-command timeouts (default 60s)      │
 │    • Verdict from real exit codes ("these checks passed / failed" or    │
-│      explicit "no allowlisted checks were executed" — never false pass) │
+│      explicit "no allowlisted checks were executed"; never reports a    │
+│      pass when no allowlisted command executed)                         │
 │    • Render Speed & Telemetry Panel (tokens, tok/s, stage wall times)   │
 └─────────────────────────────────────────────────────────────────────────┘
 
@@ -280,8 +281,9 @@ Preflight treats LLM output, repository diffs, and CI logs as untrusted input:
 - **Workflow-derived allowlist with `shell: false`:** Commands are tokenized without a shell and executed via `child_process.spawn(binary, args, { shell: false })` only after matching a canonical tool + subcommand parsed from `.github/workflows/*.yml`. Unmodeled tools and runners default to **exact-match-only**, and shell builtins such as `cd` are dropped.
 - **Metacharacter, chaining, redirection, argfile & path-traversal blocking:** Refuses `;`, `&&`, `||`, `|`, `` ` ``, `$(...)`, `${...}`, `>`, `<`, newlines/NUL bytes, inline `KEY=VAL` env assignments, `@args.txt` argfiles, and `..` path traversal — including URI schemes (`file:`, `http://`, etc.), colon/pytest-node external paths, Windows drive letters, comma-delimited arguments, and multi-equals payloads.
 - **Verbatim baseline flags & binary/target-swap prevention:** Every flag inherited from the matched baseline CI command is **preserved verbatim** (preventing flag stripping such as dropping `--check` or `--strict`); weakening/dangerous flags (such as `--eval`, `--require`, `--config`, `--fix`, `--write`, `--updateSnapshot`, `--exit-zero`) are blocked unless verbatim in CI; Python interpreter binary path swaps (e.g., `/tmp/evil/python -m pytest`) are blocked; and interpreters (`node`, `python`, `sh`, `bash`, etc.), package-manager mutation subcommands, and task runners (`make`, `just`, `rake`, `git`, `curl`, `docker`, etc.) require exact workflow matches.
+- **Test-name filters only when CI uses them:** Test-name filter flags (Vitest/Jest `-t` / `--testNamePattern`, pytest `-k`, Mocha `--grep`) are refused unless the matched workflow command already uses them.
 - **Env isolation & exfiltration defense:** Repo-local `.env` files in the analyzed repository are **not** auto-loaded (opt in explicitly via `--env-file <path>` or store keys in `~/.config/preflight/.env`); custom `PREFLIGHT_BASE_URL` overrides never silently pair with a preset's provider-specific key (requiring explicit `PREFLIGHT_API_KEY`); and child CI verification subprocesses have LLM API key environment variables stripped before spawn.
-- **Hardened Gather & honest `no_checks_run` Verify:** Gather diffs against `git merge-base`, ignores diff-like lines inside `@@` hunk bodies, skips non-POSIX `shell:` workflow steps, and blocks symlinks resolving outside the repository root. If `.github/workflows/*.yml` yields no valid CI commands, every proposed command is refused without execution and `Verify` returns `verdict: "no_checks_run"` (`"no allowlisted checks were executed"`) rather than running unverified commands or reporting a false pass (the CLI exits `0` on `no_checks_run` so empty diffs or repos without workflows do not block pushes).
+- **Hardened Gather & honest `no_checks_run` Verify:** Gather diffs against `git merge-base`, ignores diff-like lines inside `@@` hunk bodies, skips non-POSIX `shell:` workflow steps, and blocks symlinks resolving outside the repository root. If `.github/workflows/*.yml` yields no valid CI commands, every proposed command is refused without execution and `Verify` returns `verdict: "no_checks_run"` (`"no allowlisted checks were executed"`) rather than running unverified commands or reporting a pass. The CLI exits `0` on `no_checks_run`, meaning no allowlisted checks were executed (none proposed, or all refused), even when files changed, so empty diffs or repos without workflows do not block pushes.
 - **Secret redaction & rate-limit resilience:** Configured API keys, `Bearer` tokens, `Authorization` headers, and sensitive URL query parameters are scrubbed to `[REDACTED]` across terminal reports, `--json` output, `--out` benchmark artifacts, and errors (preserving JSON delimiters around redacted values). `OpenAICompatibleClient` enforces a process-wide single-flight FIFO queue (`concurrency = 1`) and retries transient HTTP `429` (rate limit) and `503` (service unavailable) responses, honoring `Retry-After` headers (delta-seconds or HTTP-date / ISO-8601) up to `60s` (bounded by remaining request timeout) with jittered exponential backoff capped at `10s`.
 - **Adversarially verified test suite:** Protected by **359 Vitest unit and adversarial security tests across 12 test files**, including dedicated allowlist, gather, env-isolation, redaction, and injection tests in `test/adversarial.test.ts`, verified on every PR by GitHub Actions ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)).
 
@@ -321,7 +323,7 @@ Preflight includes a curated, hand-verified benchmark corpus of **35 real public
 
 - **25 Failed-CI PRs (`fail-01` .. `fail-25`):** 13 unit test failures (`unit_test`), 5 typecheck failures (`typecheck`), and 7 lint/format failures (`lint_format`). Every case is dual-verified against both the verbatim GitHub Actions failure log and the exact commit diff (`base_sha..head_sha`) to confirm the failure was caused directly by the PR's code changes.
 - **10 Passing-CI PRs (`pass-01` .. `pass-10`):** Clean passing PRs from the same 10 repositories (`expressjs/express`, `colinhacks/zod`, `unjs/h3`, `fastify/fastify`, `axios/axios`, `pallets/werkzeug`, `pallets/jinja`, `pallets/click`, `encode/httpx`, `pydantic/pydantic-settings`) to evaluate false-alarm rate and check scoping precision.
-- **2 Local `<1s` Anchor Reproductions:** Documented end-to-end in [`bench/REPRO.md`](./bench/REPRO.md):
+- **2 Manual Scoped Reproductions:** Manual scoped reproductions (not executed by Preflight; Preflight's allowlist would refuse these commands against these repos' workflows), documented in [`bench/REPRO.md`](./bench/REPRO.md):
   - `fail-01-express-pr-7531` (`expressjs/express#7531`): reproduces exit code `9` in **`0.84s`** via `npx mocha test/app.listRoutes.js`.
   - `fail-10-werkzeug-pr-3269` (`pallets/werkzeug#3269`): reproduces exit code `1` in **`0.80s`** via `pytest tests/sansio/test_accept_mimetype_cases.py`.
 
@@ -342,12 +344,14 @@ Recorded on `2026-11-26T17:06:10.089Z` via `node dist/cli.js bench --provider ge
   ```
 - **Recorded Benchmark Machine & Runtime:** Apple M3 Pro (11-core CPU, `arm64`), 18 GiB unified memory, macOS `26.5.2` (Darwin `25.5.0`), Node.js `v26.13.0`, npm `11.20.0` (CI verified on `ubuntu-latest` with Node.js `22`).
 
-> **Scope Note (`mode: triage`):** `preflight bench` evaluates static Stage 2 (`Think`) predictions and Stage 3 (`Verify`) workflow-derived command allowlist enforcement from case metadata (`changed_files`, `workflow_file`, baseline CI commands) without leaking ground-truth status, logs, or root-cause labels. This is distinct from local repository checkout and subprocess execution (see [`bench/REPRO.md`](./bench/REPRO.md) for `<1s` local reproductions).
+> **Scope Note (`mode: triage`):** `preflight bench` evaluates static Stage 2 (`Think`) predictions and Stage 3 (`Verify`) allowlist validation against a hand-curated per-repo baseline table (`src/bench/scorer.ts`), which includes commands absent from the repos' workflows, using case metadata (`changed_files`, `workflow_file`) without leaking ground-truth status, logs, or root-cause labels. This is distinct from local repository checkout and subprocess execution (see [`bench/REPRO.md`](./bench/REPRO.md) for two manual scoped reproductions (not executed by Preflight; Preflight's allowlist would refuse these commands against these repos' workflows)).
+>
+> Replayed against the repos' actual workflow files at each case's head SHA, the same predictions catch 11/25 with 44 refusals; the model saw the bench table in its prompt, so this replay is indicative, not a re-run.
 
 | Metric | Measured Value |
 | :--- | :--- |
 | **Total Cases** | `35` (`25` failed, `10` passing across 10 JS/TS & Python repos) |
-| **Caught (exact allowlisted failing CI command)** | **`15 / 25` (`60.0%`)** |
+| **Caught (an allowlisted command matching (or scoped from) the failing CI command)** | **`15 / 25` (`60.0%`)** |
 | **Target Hit (diagnostic, grounded in `root_cause_label`)** | **`22 / 25` (`88.0%`)** |
 | **Missed** | **`10 / 25` (`40.0%`)** |
 | **Static-Triage False Alarms (passing PRs, `likely_failures.length > 0`)** | **`10 / 10` (`100.0%`)** |
@@ -355,10 +359,13 @@ Recorded on `2026-11-26T17:06:10.089Z` via `node dist/cli.js bench --provider ge
 | **Errors** | **`0`** |
 | **Latency (median / p95 wall; median think)** | **`2,218.9 ms`** / **`4,344.1 ms`** (`2,218.4 ms` think) |
 | **Median Throughput** | **`93.7 tok/s`** |
+| **No-LLM baseline** (propose every baseline command, list every changed file) | `25/25` caught, `25/25` target hit, `10/10` false alarms ([`bench/scripts/no-llm-baseline.mjs`](./bench/scripts/no-llm-baseline.mjs)) |
+
+Target Hit (22/25) can't be re-scored from the committed results.json, which stores only likelyFailureCount; future runs also persist likely_failures.
 
 #### Per-Category Breakdown (25 Failed Cases)
 
-| Failure Category | Caught (Exact CI Command) | Target Hit (Diagnostic) |
+| Failure Category | Caught (allowlisted command matching or scoped from the failing CI command) | Target Hit (Diagnostic) |
 | :--- | :---: | :---: |
 | **`typecheck`** | `5 / 5` (`100.0%`) | `5 / 5` (`100.0%`) |
 | **`lint_format`** | `7 / 7` (`100.0%`) | `5 / 7` (`71.4%`) |
@@ -367,7 +374,7 @@ Recorded on `2026-11-26T17:06:10.089Z` via `node dist/cli.js bench --provider ge
 
 **Honest Interpretation:**
 
-- **Exact CI wrapper vs. scoped test runner (`unit_test`):** Exact failing CI command matches occurred on `3 / 13` `unit_test` cases (`fail-02`, `fail-09`, `fail-16`). On all 10 remaining `unit_test` cases (`fail-01`, `fail-03`, `fail-06`, `fail-07`, `fail-10`, `fail-15`, `fail-19`, `fail-21`, `fail-23`, `fail-24`), the model selected an allowlisted scoped underlying test runner (e.g., `npm test test/app.listRoutes.js`, `pnpm test`, `pytest tests/sansio/test_accept_mimetype_cases.py`, `pytest tests/test_source_cli.py`) rather than the repository's CI wrapper (`npm run test-ci`, `nub run test`, `uv run ... tox run`, `make test`).
+- **Exact CI wrapper vs. scoped test runner (`unit_test`):** Exact failing CI command matches occurred on `3 / 13` `unit_test` cases (`fail-02`, `fail-09`, `fail-16`). On all 10 remaining `unit_test` cases (`fail-01`, `fail-03`, `fail-06`, `fail-07`, `fail-10`, `fail-15`, `fail-19`, `fail-21`, `fail-23`, `fail-24`), the model selected a scoped underlying test runner allowlisted by the bench table (e.g., `npm test test/app.listRoutes.js`, `pnpm test`, `pytest tests/sansio/test_accept_mimetype_cases.py`, `pytest tests/test_source_cli.py`) rather than the repository's CI wrapper (`npm run test-ci`, `nub run test`, `uv run ... tox run`, `make test`).
 - **Why static-triage false alarms are `10 / 10` (`100.0%`):** Without diff hunks or local command execution, the static triage call sees only changed file paths and baseline CI commands, so it conservatively emits affected test/lint targets (`likely_failures.length > 0`) on every passing PR. This directly underscores Preflight's [Core Trust Invariant](#core-trust-invariant): real pass/fail verdicts must come 100% from executed subprocess exit codes, never LLM triage predictions alone.
 - **Allowlist enforcement (`3` refusals, `0` errors):** Across 35 cases, Stage 3 refused 3 unapproved proposals (`fail-08`, `fail-21`, `pass-03`) with zero runtime or schema errors.
 
@@ -378,14 +385,14 @@ Recorded on `2026-11-26T17:06:10.089Z` via `node dist/cli.js bench --provider ge
 - **Pipeline & CLI:** Complete `Gather → Think → Verify`, `Explain`, `init --hook`, and `bench` commands (`npm run bench`) backed by a single provider-agnostic `OpenAICompatibleClient` (7 built-in presets, `$0` local Ollama default).
 - **Security & Correctness:** Workflow-derived `shell: false` allowlist, verbatim baseline flag retention, env isolation (`~/.config/preflight/.env` / `--env-file`), child-process API key stripping, secret redaction, `core.hooksPath` resolution, non-POSIX workflow `shell:` filtering, and Python multiline triple-quote import lexing.
 - **Verification & CI:** **359 Vitest unit and adversarial security tests across 12 test files** passing on every pull request via [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (`lint`, `typecheck`, `build`, `test`).
-- **Benchmarks:** 35-PR curated corpus (`bench/cases/`), 2 local `<1s` reproductions ([`bench/REPRO.md`](./bench/REPRO.md)), and a committed live `$0` Gemini Free Tier triage run ([`bench/results/summary.md`](./bench/results/summary.md), [`bench/results/results.json`](./bench/results/results.json)). *(Other presets — `ollama`, `groq`, `openrouter`, `openai`, `cerebras`, `custom` — are unit-tested with mocked `fetch` and can be benchmarked anytime with `npm run bench -- --provider <preset> --out /tmp/preflight-bench`.)*
+- **Benchmarks:** 35-PR curated corpus (`bench/cases/`), 2 manual scoped reproductions (not executed by Preflight; Preflight's allowlist would refuse these commands against these repos' workflows) ([`bench/REPRO.md`](./bench/REPRO.md)), and a committed live `$0` Gemini Free Tier triage run ([`bench/results/summary.md`](./bench/results/summary.md), [`bench/results/results.json`](./bench/results/results.json)). *(Other presets — `ollama`, `groq`, `openrouter`, `openai`, `cerebras`, `custom` — are unit-tested with mocked `fetch` and can be benchmarked anytime with `npm run bench -- --provider <preset> --out /tmp/preflight-bench`.)*
 
 ### Future Work
 
 Planned capabilities not yet implemented in `v0.1.0`:
 
 1. **Deterministic Zero-LLM Planner (`--no-llm`), `--dry-run`, and `--strict` Fail-Closed Mode:** A static, 0-token command planner derived from changed files, import-graph affected tests, and `.github/workflows/*.yml` (also enabling LLM-vs-static baseline benchmarking on the 35-PR corpus), a `--dry-run` allowlist preview without subprocess execution, and a `--strict` flag that exits non-zero when files changed but `no_checks_run` occurred.
-2. **`package.json` Script-Aware Allowlist & `preflight allowlist` Audit Command:** Safe static resolution of simple single-command `package.json` scripts so tool-specific flag guards (e.g., `tsc -t`) apply across `npm run <script> -- ...` pass-through arguments, paired with a CLI command to inspect extracted workflow rules and explain allow/refuse decisions.
+2. **`package.json` Script-Aware Allowlist & `preflight allowlist` Audit Command:** Safe static resolution of simple single-command `package.json` scripts so tool-specific guards (e.g., `tsc` exact-match-only) apply across `npm run <script> -- ...` pass-through arguments, paired with a CLI command to inspect extracted workflow rules and explain allow/refuse decisions.
 3. **Content-Addressed Local Verification Cache (`~/.cache/preflight/`):** SHA-256 input fingerprinting over changed files, transitive import-graph files, configs/lockfiles, and workflows so repeated agent and `pre-push` checks on an unchanged tree can skip redundant LLM and subprocess work (with `--no-cache` opt-out and secret-redacted storage outside the repo).
 
 ---
@@ -399,7 +406,7 @@ Planned capabilities not yet implemented in `v0.1.0`:
 - [`docs/notes/agent-integrations.md`](./docs/notes/agent-integrations.md) — Source-verified reference for Agent Skills (`SKILL.md`), `--json` contract, and Git `pre-push` hooks
 - [`skills/preflight/SKILL.md`](./skills/preflight/SKILL.md) — Portable Agent Skill definition for AI coding agents
 - [`bench/README.md`](./bench/README.md) — 35-case GitHub PR benchmark corpus summary & curation methodology
-- [`bench/REPRO.md`](./bench/REPRO.md) — End-to-end local `<1s` reproductions of failing CI PRs
+- [`bench/REPRO.md`](./bench/REPRO.md) — Manual scoped reproductions of two failing CI PRs (not executed by Preflight)
 - [`bench/results/summary.md`](./bench/results/summary.md) — Published live `gemini / gemini-3.5-flash-lite` triage benchmark summary (paired with [`bench/results/results.json`](./bench/results/results.json))
 
 ---
