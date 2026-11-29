@@ -125,6 +125,8 @@ const ALLOWED_FLAGS_BY_COMMAND: Readonly<
   ]),
 };
 
+const VALID_BENCH_LANGUAGES = ['javascript', 'typescript', 'python'] as const;
+
 const VALID_BENCH_STATUSES: readonly BenchStatusFilter[] = [
   'fail',
   'pass',
@@ -167,7 +169,7 @@ const USAGE = [
   '  --case <id>            Run a single benchmark case by ID',
   '  --status <fail|pass|all>',
   '                         Filter benchmark cases by status (default: all)',
-  '  --language <lang>      Filter benchmark cases by language',
+  '  --language <lang>      Filter benchmark cases by language (javascript, typescript, python)',
   '  --limit <n>            Limit the number of benchmark cases to run',
   '  --delay <ms>           Delay in milliseconds between benchmark cases (default: 0)',
   '  --out <dir>            Write benchmark summary.md and results.json to directory',
@@ -245,6 +247,17 @@ function parseBenchStatus(
   }
   io.stderr(
     `Invalid value for --status: "${rawValue}". Expected one of: ${VALID_BENCH_STATUSES.join(', ')}.`,
+  );
+  return null;
+}
+
+function parseBenchLanguage(rawValue: string, io: CliIo): string | null {
+  const normalized = rawValue.trim().toLowerCase();
+  if ((VALID_BENCH_LANGUAGES as readonly string[]).includes(normalized)) {
+    return normalized;
+  }
+  io.stderr(
+    `Invalid value for --language: "${rawValue}". Expected one of: ${VALID_BENCH_LANGUAGES.join(', ')}.`,
   );
   return null;
 }
@@ -488,7 +501,11 @@ function parseCliArgs(
       if (!read.ok) {
         return null;
       }
-      parsed.language = read.value;
+      const language = parseBenchLanguage(read.value, io);
+      if (language === null) {
+        return null;
+      }
+      parsed.language = language;
       i = read.nextIndex;
       continue;
     }
