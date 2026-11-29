@@ -505,12 +505,12 @@ describe('[N1] sibling step keys are not continuation lines of a plain run scala
   });
 
   it('does not treat a line at the key column as a continuation', () => {
-    // js-yaml rejects this document (a bare word where a key is expected); the parser
-    // must at least not fold it into the command or drop the step.
+    // js-yaml rejects this document (a bare word where a key is expected), so the whole
+    // workflow fails closed: nothing is folded into the command and nothing is guessed.
     const commands = steps(['      - run: npm test', '        --not-a-continuation']).map(
       (c) => c.command,
     );
-    expect(commands).toEqual(['npm test']);
+    expect(commands).toEqual([]);
   });
 });
 

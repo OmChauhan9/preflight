@@ -387,28 +387,28 @@ describe('workflow YAML parser & loader', () => {
     ]);
   });
 
-  it('preserves 2-space-indented block scalars when - run: | appears directly on the sequence dash line', () => {
+  it('keeps block scalars indented past the run key when - run: | appears directly on the sequence dash line', () => {
     const yaml = [
-      'name: Two-Space Dash Run Block',
+      'name: Dash Run Block',
       'jobs:',
       '  verify:',
       '    runs-on: ubuntu-latest',
       '    steps:',
       '      - run: |',
-      '        npm test',
-      '        npm run lint',
+      '          npm test',
+      '          npm run lint',
       '      - name: Next step',
       '        run: npm run build',
       '  compact:',
       '    runs-on: ubuntu-latest',
       '    steps:',
       '    - run: |-',
-      '      # run unit tests',
-      '      npx vitest run \\',
-      '        test/gather.test.ts',
+      '        # run unit tests',
+      '        npx vitest run \\',
+      '          test/gather.test.ts',
       '    - run: >',
-      '      npx eslint',
-      '      src',
+      '        npx eslint',
+      '        src',
       '    - run: |',
       '        npm run typecheck',
       '      name: Four-space with sibling',
@@ -450,6 +450,34 @@ describe('workflow YAML parser & loader', () => {
         command: 'npm run typecheck',
       },
     ]);
+  });
+
+  it('fails closed on a block scalar whose content is not indented past the run key', () => {
+    // The old line parser accepted these (it measured the indent from the dash). They are
+    // not valid YAML: the content lines sit at the `run` key column, so js-yaml rejects the
+    // whole document and no command may be derived from it.
+    const yaml = [
+      'name: Two-Space Dash Run Block',
+      'jobs:',
+      '  verify:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - run: |',
+      '        npm test',
+      '        npm run lint',
+      '      - name: Next step',
+      '        run: npm run build',
+    ].join('\n');
+    expect(parseWorkflowYaml('.github/workflows/dash-run.yml', yaml)).toEqual([]);
+
+    const compact = [
+      'jobs:',
+      '  compact:',
+      '    steps:',
+      '    - run: |-',
+      '      npx vitest run',
+    ].join('\n');
+    expect(parseWorkflowYaml('.github/workflows/dash-run.yml', compact)).toEqual([]);
   });
 });
 
