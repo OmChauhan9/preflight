@@ -75,6 +75,12 @@ AI coding agents and developers iterate in seconds, push a branch or open a pull
 
 Preflight uses a single provider-agnostic `OpenAICompatibleClient` (`POST {baseUrl}/chat/completions`). By default it connects to **local Ollama** (`http://localhost:11434/v1`) with **`qwen2.5-coder:7b`**, requiring **no API key and $0** to run. Switch providers at any time via `--provider <preset>`, `PREFLIGHT_PROVIDER`, `~/.config/preflight/.env`, or an explicit `--env-file <path>`.
 
+To create the auto-loaded env file, copy the repository's `.env.example` template from your Preflight checkout, then edit it to set your provider and key:
+
+```bash
+mkdir -p ~/.config/preflight && cp .env.example ~/.config/preflight/.env
+```
+
 | Preset (`--provider`) | Default Base URL | Default Model (`--model`) | Auth Env Var | Cost / Tier Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **`ollama`** *(default)* | `http://localhost:11434/v1` | `qwen2.5-coder:7b` | `OLLAMA_API_KEY` *(optional)* | **$0 local-first** on your machine via [Ollama](https://ollama.com/) |
@@ -95,10 +101,11 @@ Configuration precedence: CLI flags (`--provider`, `--model`, `--env-file`) → 
 
 - **Node.js `>=22`** and **Git**
 - *(Optional)* **GitHub CLI (`gh`)** — required when passing a GitHub Actions run/job URL to `preflight explain <GitHub Actions URL>`
-- For the default **$0 local workflow**, install [Ollama](https://ollama.com/), ensure Ollama is running (`ollama serve` or the Ollama desktop app), and pull the default coding model:
+- For the default **$0 local workflow**, install [Ollama](https://ollama.com/), ensure Ollama is running (`ollama serve` or the Ollama desktop app), and pull the default coding model. `ollama serve` runs in the foreground, so run `ollama pull` in a second terminal:
 
 ```bash
 ollama serve                # or launch the Ollama desktop app
+# in a second terminal:
 ollama pull qwen2.5-coder:7b
 ```
 
@@ -121,7 +128,8 @@ preflight --help
 If you prefer not to link globally with `npm link`, invoke Preflight via `npx` or directly from the built checkout:
 
 ```bash
-# inside a repository with preflight installed locally:
+# inside another repository, install your built checkout as a local dev dependency:
+npm install --save-dev /path/to/preflight
 npx --no-install preflight --help
 # or inside the Preflight repository checkout itself
 # (from another repo, pass node /path/to/preflight/dist/cli.js --help):
@@ -138,6 +146,7 @@ preflight check
 preflight check --json
 preflight check --base origin/main --timeout 60
 preflight check --log ./ci-failure.log --json
+# the --env-file path must exist: Node itself rejects a missing --env-file path before Preflight starts
 preflight check --env-file ~/.config/preflight/.env
 GROQ_API_KEY=... preflight check --provider groq
 GEMINI_API_KEY=... preflight check --provider gemini
@@ -156,11 +165,13 @@ preflight init --hook --force          # overwrite an existing custom pre-push h
 preflight init --hook --json
 
 # 4. Run the curated benchmark triage suite and emit metrics
-preflight bench --provider ollama --out bench/results
-preflight bench --provider gemini --delay 4200 --out bench/results
+preflight bench --provider ollama --out /tmp/preflight-bench
+preflight bench --provider gemini --delay 4200 --out /tmp/preflight-bench
 preflight bench --status fail --language typescript --limit 5 --json
 preflight bench --case fail-01-express-pr-7531 --cases-dir bench/cases
 ```
+
+`bench/results/` holds the committed benchmark run, so write new runs elsewhere; `preflight bench` refuses to write `--out` output when any case errors or no case matches.
 
 ### 3. CLI Options Reference
 
@@ -298,6 +309,8 @@ preflight init --hook
 
 This installs a Preflight-managed executable `pre-push` hook (in `core.hooksPath` when configured, otherwise `.git/hooks/pre-push`) that runs `preflight check` (falling back to a local `./node_modules/.bin/preflight` install) and aborts pushes on non-zero exit codes. Existing custom hooks are protected unless you pass `--force`, and any push can be bypassed explicitly with `git push --no-verify`.
 
+> **Warning:** The hook needs `preflight` on your `PATH` (for example via `npm link`) or in `./node_modules/.bin`. Otherwise it blocks every push, printing a hint to bypass with `git push --no-verify`.
+
 See [`docs/agent-setup.md`](./docs/agent-setup.md) and [`docs/notes/agent-integrations.md`](./docs/notes/agent-integrations.md) for full per-agent installation steps and `--json` decision rules.
 
 ---
@@ -319,10 +332,10 @@ Recorded on `2026-11-26T17:06:10.089Z` via `node dist/cli.js bench --provider ge
 - **One-Command Reproduction:**
   ```bash
   # Local $0 Ollama (requires `ollama serve` + `ollama pull qwen2.5-coder:7b`)
-  npm run bench -- --out bench/results
+  npm run bench -- --out /tmp/preflight-bench
 
   # Reproduce the published $0 Gemini Free Tier run (requires GEMINI_API_KEY)
-  npm run bench -- --provider gemini --delay 4200 --out bench/results
+  npm run bench -- --provider gemini --delay 4200 --out /tmp/preflight-bench
 
   # Quick single-case smoke check
   npm run bench -- --provider gemini --case fail-01-express-pr-7531 --json
@@ -365,7 +378,7 @@ Recorded on `2026-11-26T17:06:10.089Z` via `node dist/cli.js bench --provider ge
 - **Pipeline & CLI:** Complete `Gather → Think → Verify`, `Explain`, `init --hook`, and `bench` commands (`npm run bench`) backed by a single provider-agnostic `OpenAICompatibleClient` (7 built-in presets, `$0` local Ollama default).
 - **Security & Correctness:** Workflow-derived `shell: false` allowlist, verbatim baseline flag retention, env isolation (`~/.config/preflight/.env` / `--env-file`), child-process API key stripping, secret redaction, `core.hooksPath` resolution, non-POSIX workflow `shell:` filtering, and Python multiline triple-quote import lexing.
 - **Verification & CI:** **359 Vitest unit and adversarial security tests across 12 test files** passing on every pull request via [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (`lint`, `typecheck`, `build`, `test`).
-- **Benchmarks:** 35-PR curated corpus (`bench/cases/`), 2 local `<1s` reproductions ([`bench/REPRO.md`](./bench/REPRO.md)), and a committed live `$0` Gemini Free Tier triage run ([`bench/results/summary.md`](./bench/results/summary.md), [`bench/results/results.json`](./bench/results/results.json)). *(Other presets — `ollama`, `groq`, `openrouter`, `openai`, `cerebras`, `custom` — are unit-tested with mocked `fetch` and can be benchmarked anytime with `npm run bench -- --provider <preset> --out bench/results`.)*
+- **Benchmarks:** 35-PR curated corpus (`bench/cases/`), 2 local `<1s` reproductions ([`bench/REPRO.md`](./bench/REPRO.md)), and a committed live `$0` Gemini Free Tier triage run ([`bench/results/summary.md`](./bench/results/summary.md), [`bench/results/results.json`](./bench/results/results.json)). *(Other presets — `ollama`, `groq`, `openrouter`, `openai`, `cerebras`, `custom` — are unit-tested with mocked `fetch` and can be benchmarked anytime with `npm run bench -- --provider <preset> --out /tmp/preflight-bench`.)*
 
 ### Future Work
 

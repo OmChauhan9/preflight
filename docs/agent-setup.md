@@ -56,19 +56,21 @@ All four Preflight commands are ready to use out of the box:
   ```
 - **Run the curated benchmark suite and write Markdown/JSON reports (add `--delay <ms>` to pace free-tier RPM limits):**
   ```bash
-  preflight bench --out bench/results
-  preflight bench --provider gemini --delay 4200 --out bench/results
+  preflight bench --out /tmp/preflight-bench
+  preflight bench --provider gemini --delay 4200 --out /tmp/preflight-bench
   preflight bench --status fail --language typescript --limit 5 --json
   # Or one-command build + bench from a fresh clone:
-  npm run bench -- --provider gemini --delay 4200 --out bench/results
+  npm run bench -- --provider gemini --delay 4200 --out /tmp/preflight-bench
   ```
+  (`bench/results/` holds the committed run; write new runs elsewhere. `preflight bench` refuses to write `--out` output when any case errors or no case matches.)
 
 ### Provider Configuration ($0 Local Default + Cloud Presets)
 
 Preflight talks to any OpenAI-compatible `POST /chat/completions` endpoint and defaults to **local Ollama** (`$0`, no API key required, code stays on your machine):
 
 ```bash
-ollama serve                # or launch the Ollama desktop app
+ollama serve                # or launch the Ollama desktop app (runs in the foreground)
+# in a second terminal:
 ollama pull qwen2.5-coder:7b
 preflight check --json
 ```

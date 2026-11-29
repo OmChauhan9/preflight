@@ -115,11 +115,12 @@ The latest committed live triage benchmark run is archived in [`bench/results/su
 - **One-Command Reproduction (from a fresh clone):**
   ```bash
   # Local $0 Ollama (requires `ollama serve` + `ollama pull qwen2.5-coder:7b`)
-  npm run bench -- --out bench/results
+  npm run bench -- --out /tmp/preflight-bench
 
   # Reproduce the published $0 Gemini Free Tier run (requires GEMINI_API_KEY)
-  npm run bench -- --provider gemini --delay 4200 --out bench/results
+  npm run bench -- --provider gemini --delay 4200 --out /tmp/preflight-bench
   ```
+  `bench/results/` holds the committed run, so write new runs elsewhere; `preflight bench` refuses to write `--out` output when any case errors or no case matches.
 - **Timestamp:** `2026-11-26T17:06:10.089Z`
 - **Machine & Runtime Record:** Apple M3 Pro (11-core CPU, `arm64`), 18 GiB unified memory, macOS `26.5.2` (Darwin `25.5.0`), Node.js `v26.13.0`, npm `11.20.0`
 - **Provider / Model:** `gemini` / `gemini-3.5-flash-lite` (`https://generativelanguage.googleapis.com/v1beta/openai`)
