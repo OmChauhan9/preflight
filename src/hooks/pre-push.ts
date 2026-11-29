@@ -1,11 +1,15 @@
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   writeFileSync,
   type Stats,
 } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export const PREFLIGHT_HOOK_MARKER = '# preflight-managed-hook';
@@ -84,9 +88,76 @@ export function renderPrePushHookScript(): string {
   ].join('\n');
 }
 
+function expandHomePrefix(rawPath: string): string {
+  if (rawPath === '~') {
+    return os.homedir();
+  }
+  if (rawPath.startsWith('~/') || rawPath.startsWith('~\\')) {
+    return path.join(os.homedir(), rawPath.slice(2));
+  }
+  return rawPath;
+}
+
+function buildSanitizedGitEnv(resolvedRoot: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  delete env.GIT_COMMON_DIR;
+  delete env.GIT_INDEX_FILE;
+  delete env.GIT_OBJECT_DIRECTORY;
+  delete env.GIT_ALTERNATE_OBJECT_DIRECTORIES;
+
+  let canonicalRoot: string;
+  try {
+    canonicalRoot = realpathSync(resolvedRoot);
+  } catch {
+    canonicalRoot = resolvedRoot;
+  }
+
+  const ceilingDir = path.dirname(canonicalRoot);
+  if (ceilingDir !== canonicalRoot) {
+    env.GIT_CEILING_DIRECTORIES = ceilingDir;
+  }
+
+  return env;
+}
+
+function readGitConfiguredHooksPath(
+  resolvedRoot: string,
+  resolvedGitDir: string,
+): string | null {
+  // Synthetic `.git` directories (e.g., unit-test fixtures without HEAD) are not real Git repos;
+  // skip querying git config so they fall back deterministically to `.git/hooks`.
+  if (!existsSync(path.join(resolvedGitDir, 'HEAD'))) {
+    return null;
+  }
+
+  let output: string;
+  try {
+    output = execFileSync('git', ['config', '--get', 'core.hooksPath'], {
+      cwd: resolvedRoot,
+      env: buildSanitizedGitEnv(resolvedRoot),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch {
+    return null;
+  }
+
+  const rawHooksPath = output.trim();
+  if (rawHooksPath.length === 0) {
+    return null;
+  }
+
+  const expanded = expandHomePrefix(rawHooksPath);
+  return path.resolve(resolvedRoot, expanded);
+}
+
 /**
- * Resolves the `.git/hooks` directory for a repository root, supporting both standard `.git`
- * directories and `.git` pointer files (`gitdir:`) used by worktrees and submodules.
+ * Resolves the git hooks directory for a repository root. Honors Git's `core.hooksPath`
+ * configuration when set (expanding a leading `~/` and resolving relative paths against
+ * `repoRoot`), and otherwise falls back to `.git/hooks` for standard `.git` directories
+ * and `.git` pointer files (`gitdir:` / `commondir`) used by worktrees and submodules.
  */
 export function resolveGitHooksDir(repoRoot: string): string {
   const resolvedRoot = path.resolve(repoRoot);
@@ -106,11 +177,13 @@ export function resolveGitHooksDir(repoRoot: string): string {
     throw error;
   }
 
-  if (dotGitStat.isDirectory()) {
-    return path.join(dotGitPath, 'hooks');
-  }
+  let resolvedGitDir: string;
+  let defaultHooksDir: string;
 
-  if (dotGitStat.isFile()) {
+  if (dotGitStat.isDirectory()) {
+    resolvedGitDir = dotGitPath;
+    defaultHooksDir = path.join(dotGitPath, 'hooks');
+  } else if (dotGitStat.isFile()) {
     const content = readFileSync(dotGitPath, 'utf8');
     const gitDirMatch = /^gitdir:\s*(.+)$/im.exec(content);
     const rawGitDir = gitDirMatch?.[1]?.trim();
@@ -122,7 +195,7 @@ export function resolveGitHooksDir(repoRoot: string): string {
       );
     }
 
-    const resolvedGitDir = path.resolve(resolvedRoot, rawGitDir);
+    resolvedGitDir = path.resolve(resolvedRoot, rawGitDir);
 
     let gitDirStat: Stats;
     try {
@@ -145,6 +218,8 @@ export function resolveGitHooksDir(repoRoot: string): string {
       );
     }
 
+    defaultHooksDir = path.join(resolvedGitDir, 'hooks');
+
     // Linked git worktrees store a `commondir` pointer to the shared git directory where hooks run.
     const commonDirPointer = path.join(resolvedGitDir, 'commondir');
     try {
@@ -154,7 +229,7 @@ export function resolveGitHooksDir(repoRoot: string): string {
         if (rawCommonDir.length > 0) {
           const resolvedCommonDir = path.resolve(resolvedGitDir, rawCommonDir);
           if (statSync(resolvedCommonDir).isDirectory()) {
-            return path.join(resolvedCommonDir, 'hooks');
+            defaultHooksDir = path.join(resolvedCommonDir, 'hooks');
           }
         }
       }
@@ -164,14 +239,22 @@ export function resolveGitHooksDir(repoRoot: string): string {
         throw error;
       }
     }
-
-    return path.join(resolvedGitDir, 'hooks');
+  } else {
+    throw new PrePushHookError(
+      'NOT_A_GIT_REPO',
+      `Unsupported .git entry at "${dotGitPath}": expected a directory or gitdir file.`,
+    );
   }
 
-  throw new PrePushHookError(
-    'NOT_A_GIT_REPO',
-    `Unsupported .git entry at "${dotGitPath}": expected a directory or gitdir file.`,
+  const configuredHooksDir = readGitConfiguredHooksPath(
+    resolvedRoot,
+    resolvedGitDir,
   );
+  if (configuredHooksDir !== null) {
+    return configuredHooksDir;
+  }
+
+  return defaultHooksDir;
 }
 
 /**

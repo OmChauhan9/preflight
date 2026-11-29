@@ -4,6 +4,7 @@ import {
   DEFAULT_PROVIDER,
   LlmHttpError,
   OpenAICompatibleClient,
+  postChatCompletion,
   PROVIDER_PRESETS,
   redactSecrets,
   resolveProviderConfig,
@@ -879,5 +880,359 @@ describe('OpenAICompatibleClient', () => {
     expect(openaiMsg).toContain('[REDACTED]');
     expect(openaiMsg).not.toContain(openaiSecret);
     expect(openaiMsg).not.toContain('ollama serve');
+  });
+
+  it('honors Retry-After delays up to 60s by default while keeping exponential backoff capped at 10s and respecting explicit maxDelayMs', async () => {
+    // 1. Default retry settings (no explicit maxDelayMs) with timeoutMs: 120_000:
+    //    Retry-After: 30 -> 30_000ms (not clamped to 10_000ms)
+    //    Retry-After: 90 -> 60_000ms (capped at 60_000ms default Retry-After ceiling)
+    const retryAfterSleep = createMockSleep();
+    const retryAfterFetch = createMockFetch((_url, _init, callIndex) => {
+      if (callIndex === 0) {
+        return createJsonResponse(
+          { error: 'rate limited 30s' },
+          { status: 429, headers: { 'Retry-After': '30' } },
+        );
+      }
+      if (callIndex === 1) {
+        return createJsonResponse(
+          { error: 'rate limited 90s' },
+          { status: 429, headers: { 'Retry-After': '90' } },
+        );
+      }
+      return createJsonResponse({
+        id: 'chatcmpl-after-long-retry-after',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'ok' } }],
+      });
+    });
+
+    const defaultRetryClient = new OpenAICompatibleClient({
+      provider: 'groq',
+      apiKey: 'gsk_retryafter30test123456',
+      fetch: retryAfterFetch.fetch,
+      sleep: retryAfterSleep.sleep,
+      timeoutMs: 120_000,
+      singleFlightQueue: new SingleFlightQueue(),
+    });
+
+    const retryAfterResult = await defaultRetryClient.chatCompletion({
+      messages: [{ role: 'user', content: 'long retry-after' }],
+    });
+
+    expect(retryAfterResult.raw.id).toBe('chatcmpl-after-long-retry-after');
+    expect(retryAfterFetch.calls).toHaveLength(3);
+    expect(retryAfterSleep.delays).toEqual([30_000, 60_000]);
+
+    // 2. Exponential backoff without Retry-After remains capped at 10_000ms by default.
+    const expSleep = createMockSleep();
+    const expFetch = createMockFetch((_url, _init, callIndex) => {
+      if (callIndex < 6) {
+        return createJsonResponse({ error: 'rate limited' }, { status: 429 });
+      }
+      return createJsonResponse({
+        id: 'chatcmpl-after-exp-backoff',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'ok' } }],
+      });
+    });
+
+    const expClient = new OpenAICompatibleClient({
+      provider: 'groq',
+      apiKey: 'gsk_expcaptest1234567890',
+      fetch: expFetch.fetch,
+      sleep: expSleep.sleep,
+      random: () => 1,
+      maxRetries: 6,
+      timeoutMs: 120_000,
+      singleFlightQueue: new SingleFlightQueue(),
+    });
+
+    const expResult = await expClient.chatCompletion({
+      messages: [{ role: 'user', content: 'exp backoff cap' }],
+    });
+
+    expect(expResult.raw.id).toBe('chatcmpl-after-exp-backoff');
+    // Attempt 5: 500 * 2^5 = 16_000 -> capped at 10_000ms
+    expect(expSleep.delays).toEqual([500, 1000, 2000, 4000, 8000, 10_000]);
+
+    // 3. Explicit retry.maxDelayMs overrides both Retry-After and exponential backoff ceilings.
+    const lowCapSleep = createMockSleep();
+    const lowCapFetch = createMockFetch((_url, _init, callIndex) => {
+      if (callIndex === 0) {
+        return createJsonResponse(
+          { error: 'rate limited' },
+          { status: 429, headers: { 'Retry-After': '30' } },
+        );
+      }
+      if (callIndex < 5) {
+        return createJsonResponse({ error: 'rate limited' }, { status: 429 });
+      }
+      return createJsonResponse({
+        id: 'chatcmpl-after-explicit-low-cap',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'ok' } }],
+      });
+    });
+
+    const lowCapClient = new OpenAICompatibleClient({
+      provider: 'groq',
+      apiKey: 'gsk_lowcaptest1234567890',
+      fetch: lowCapFetch.fetch,
+      sleep: lowCapSleep.sleep,
+      random: () => 1,
+      maxRetries: 6,
+      maxDelayMs: 5_000,
+      timeoutMs: 120_000,
+      singleFlightQueue: new SingleFlightQueue(),
+    });
+
+    const lowCapResult = await lowCapClient.chatCompletion({
+      messages: [{ role: 'user', content: 'explicit low maxDelayMs' }],
+    });
+
+    expect(lowCapResult.raw.id).toBe('chatcmpl-after-explicit-low-cap');
+    expect(lowCapSleep.delays).toEqual([5_000, 1000, 2000, 4000, 5_000]);
+
+    const highCapSleep = createMockSleep();
+    const highCapFetch = createMockFetch((_url, _init, callIndex) => {
+      if (callIndex === 0) {
+        return createJsonResponse(
+          { error: 'rate limited' },
+          { status: 429, headers: { 'Retry-After': '75' } },
+        );
+      }
+      return createJsonResponse({
+        id: 'chatcmpl-after-explicit-high-cap',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'ok' } }],
+      });
+    });
+
+    const highCapResult = await postChatCompletion({
+      provider: 'groq',
+      baseUrl: 'https://api.groq.com/openai/v1',
+      apiKey: 'gsk_highcaptest1234567890',
+      model: 'llama-3.3-70b-versatile',
+      request: { messages: [{ role: 'user', content: 'explicit high maxDelayMs' }] },
+      fetch: highCapFetch.fetch,
+      queue: new SingleFlightQueue(),
+      retry: {
+        sleep: highCapSleep.sleep,
+        maxDelayMs: 90_000,
+      },
+      timeoutMs: 120_000,
+    });
+
+    expect(highCapResult.raw.id).toBe('chatcmpl-after-explicit-high-cap');
+    expect(highCapSleep.delays).toEqual([75_000]);
+  });
+
+  it('bounds Retry-After delay by remaining timeoutMs when timeoutMs is shorter than Retry-After', async () => {
+    // 1. timeoutMs (20s) shorter than Retry-After (30s), still above 10s:
+    //    must honor remaining timeoutMs (> 10_000ms and <= 20_000ms) rather than clamping to 10s or waiting 30s.
+    const midTimeoutSleep = createMockSleep();
+    const midTimeoutFetch = createMockFetch((_url, _init, callIndex) => {
+      if (callIndex === 0) {
+        return createJsonResponse(
+          { error: 'rate limited' },
+          { status: 429, headers: { 'Retry-After': '30' } },
+        );
+      }
+      return createJsonResponse({
+        id: 'chatcmpl-bounded-20s',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'ok' } }],
+      });
+    });
+
+    const midTimeoutClient = new OpenAICompatibleClient({
+      provider: 'groq',
+      apiKey: 'gsk_timeoutbound1234567890',
+      fetch: midTimeoutFetch.fetch,
+      sleep: midTimeoutSleep.sleep,
+      timeoutMs: 20_000,
+      singleFlightQueue: new SingleFlightQueue(),
+    });
+
+    const midResult = await midTimeoutClient.chatCompletion({
+      messages: [{ role: 'user', content: 'bounded by 20s timeout' }],
+    });
+
+    expect(midResult.raw.id).toBe('chatcmpl-bounded-20s');
+    expect(midTimeoutSleep.delays).toHaveLength(1);
+    const midDelay = midTimeoutSleep.delays[0];
+    if (midDelay === undefined) {
+      throw new Error('Expected a recorded retry delay');
+    }
+    expect(midDelay).toBeGreaterThan(10_000);
+    expect(midDelay).toBeLessThanOrEqual(20_000);
+
+    // 2. timeoutMs (5s) shorter than both 10s and Retry-After (30s), with elapsed fetch time:
+    //    must bound delay by strictly remaining timeoutMs (< 5_000ms).
+    const shortTimeoutSleep = createMockSleep();
+    const shortTimeoutFetch = createMockFetch(async (_url, _init, callIndex) => {
+      if (callIndex === 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 40));
+        return createJsonResponse(
+          { error: 'rate limited' },
+          { status: 429, headers: { 'Retry-After': '30' } },
+        );
+      }
+      return createJsonResponse({
+        id: 'chatcmpl-bounded-5s',
+        choices: [{ index: 0, message: { role: 'assistant', content: 'ok' } }],
+      });
+    });
+
+    const shortTimeoutClient = new OpenAICompatibleClient({
+      provider: 'groq',
+      apiKey: 'gsk_shorttimeout1234567890',
+      fetch: shortTimeoutFetch.fetch,
+      sleep: shortTimeoutSleep.sleep,
+      timeoutMs: 5_000,
+      singleFlightQueue: new SingleFlightQueue(),
+    });
+
+    const shortResult = await shortTimeoutClient.chatCompletion({
+      messages: [{ role: 'user', content: 'bounded by 5s remaining timeout' }],
+    });
+
+    expect(shortResult.raw.id).toBe('chatcmpl-bounded-5s');
+    expect(shortTimeoutSleep.delays).toHaveLength(1);
+    const shortDelay = shortTimeoutSleep.delays[0];
+    if (shortDelay === undefined) {
+      throw new Error('Expected a recorded retry delay');
+    }
+    expect(shortDelay).toBeGreaterThan(0);
+    expect(shortDelay).toBeLessThan(5_000);
+  });
+
+  it('wraps non-timeout retry backoff sleep rejections in LlmHttpError with secrets redacted', async () => {
+    // 1. Caller aborts during retry backoff with an abort reason containing secrets.
+    const abortSecret = 'opaque-abort-backoff-secret-12345';
+    const controller = new AbortController();
+    const abortReason = new Error(
+      `Caller cancelled with ${abortSecret} and gsk_abortLeak1234567890`,
+      {
+        cause: new Error('Authorization: Bearer secret-abort-jwt-token'),
+      },
+    );
+
+    const abortFetch = createMockFetch(() =>
+      createJsonResponse(
+        { error: 'rate limited' },
+        { status: 429, headers: { 'Retry-After': '30' } },
+      ),
+    );
+    const abortSleep: SleepFn = (_ms, signal) =>
+      new Promise<void>((_resolve, reject) => {
+        signal?.addEventListener(
+          'abort',
+          () => {
+            reject(signal.reason ?? new Error('aborted'));
+          },
+          { once: true },
+        );
+        controller.abort(abortReason);
+      });
+
+    const abortClient = new OpenAICompatibleClient({
+      provider: 'groq',
+      apiKey: abortSecret,
+      fetch: abortFetch.fetch,
+      sleep: abortSleep,
+      timeoutMs: 120_000,
+      singleFlightQueue: new SingleFlightQueue(),
+    });
+
+    let abortCaught: unknown;
+    try {
+      await abortClient.chatCompletion({
+        messages: [{ role: 'user', content: 'abort during backoff' }],
+        signal: controller.signal,
+      });
+    } catch (error) {
+      abortCaught = error;
+    }
+
+    expect(abortCaught).toBeInstanceOf(LlmHttpError);
+    const abortHttpErr = abortCaught as LlmHttpError;
+    expect(abortHttpErr.provider).toBe('groq');
+    expect(abortHttpErr.message).not.toContain(abortSecret);
+    expect(abortHttpErr.message).not.toContain('gsk_abortLeak1234567890');
+    expect(abortHttpErr.message).not.toContain('secret-abort-jwt-token');
+    expect(abortHttpErr.message).toContain('[REDACTED]');
+
+    // 2. Custom sleep rejects with a non-timeout error containing secrets.
+    const sleepSecret = 'opaque-sleep-error-secret-999';
+    const customSleepFetch = createMockFetch(() =>
+      createJsonResponse(
+        { error: 'rate limited' },
+        { status: 429, headers: { 'Retry-After': '5' } },
+      ),
+    );
+
+    let sleepCaught: unknown;
+    try {
+      await postChatCompletion({
+        provider: 'openai',
+        baseUrl: 'https://api.openai.com/v1',
+        apiKey: sleepSecret,
+        model: 'gpt-4o-mini',
+        request: { messages: [{ role: 'user', content: 'custom sleep failure' }] },
+        fetch: customSleepFetch.fetch,
+        queue: new SingleFlightQueue(),
+        retry: {
+          sleep: () =>
+            Promise.reject(
+              new Error(
+                `Sleep interrupted for ${sleepSecret} and sk-proj-sleepLeak1234567890`,
+              ),
+            ),
+        },
+      });
+    } catch (error) {
+      sleepCaught = error;
+    }
+
+    expect(sleepCaught).toBeInstanceOf(LlmHttpError);
+    const sleepHttpErr = sleepCaught as LlmHttpError;
+    expect(sleepHttpErr.provider).toBe('openai');
+    expect(sleepHttpErr.message).not.toContain(sleepSecret);
+    expect(sleepHttpErr.message).not.toContain('sk-proj-sleepLeak1234567890');
+    expect(sleepHttpErr.message).toContain('[REDACTED]');
+
+    // 3. Default sleep aborted by caller signal wraps in LlmHttpError without leaking abort reason secrets.
+    const defaultSleepController = new AbortController();
+    const defaultSleepFetch = createMockFetch(() => {
+      setTimeout(() => {
+        defaultSleepController.abort(
+          new Error('Caller stopped with sk-proj-defaultSleepLeak123456'),
+        );
+      }, 10);
+      return createJsonResponse(
+        { error: 'rate limited' },
+        { status: 429, headers: { 'Retry-After': '30' } },
+      );
+    });
+
+    const defaultSleepClient = new OpenAICompatibleClient({
+      provider: 'openai',
+      apiKey: 'sk-proj-defaultSleepLeak123456',
+      fetch: defaultSleepFetch.fetch,
+      timeoutMs: 120_000,
+      singleFlightQueue: new SingleFlightQueue(),
+    });
+
+    let defaultSleepCaught: unknown;
+    try {
+      await defaultSleepClient.chatCompletion({
+        messages: [{ role: 'user', content: 'default sleep caller abort' }],
+        signal: defaultSleepController.signal,
+      });
+    } catch (error) {
+      defaultSleepCaught = error;
+    }
+
+    expect(defaultSleepCaught).toBeInstanceOf(LlmHttpError);
+    const defaultSleepErr = defaultSleepCaught as LlmHttpError;
+    expect(defaultSleepErr.provider).toBe('openai');
+    expect(defaultSleepErr.message).not.toContain('sk-proj-defaultSleepLeak123456');
   });
 });
