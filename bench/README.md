@@ -149,4 +149,10 @@ npm ci && npm run build
 node bench/scripts/no-llm-baseline.mjs
 ```
 
+Reproduce the workflow-file replay sentence above (re-checks the recorded predictions in `bench/results/results.json` against each case's `workflow_file` at `head_sha`; no LLM calls). It needs an authenticated `gh` CLI and network access, because it fetches the workflow files at runtime with read-only `gh api` requests and does not save them:
+
+```bash
+node bench/scripts/workflow-replay.mjs            # add --verbose for per-case detail
+```
+
 > **Honesty Note:** Static `mode: triage` reports `10 / 10` false alarms on passing PRs because the model sees only changed file paths and baseline CI commands — never diff hunks or subprocess outputs. In real `preflight check` runs, pass/fail verdicts come 100% from executed allowlisted subprocess exit codes, never from LLM triage predictions alone.
