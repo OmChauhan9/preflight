@@ -614,3 +614,74 @@ describe('[N4] cd .. that stays inside the repository is followed', () => {
     });
   });
 });
+
+describe('[N5] only a cd in command position counts as a directory change', () => {
+  function runBlock(runLines: string[]) {
+    return parseWorkflowYaml(
+      '.github/workflows/ci.yml',
+      [
+        'on: push',
+        'jobs:',
+        '  test:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: |',
+        ...runLines.map((line) => `          ${line}`),
+      ].join('\n'),
+    );
+  }
+
+  it.each([
+    'echo Now cd into the app',
+    'echo "cd elsewhere"',
+    "echo 'pushd and popd'",
+    'git commit -m "cd foo"',
+    'npm run cd',
+    'echo cd',
+    'echo $HOME cd x',
+    'printf "%s\\n" cd',
+  ])('does not treat %j as a directory change', (line) => {
+    const commands = runBlock(['npm run first', line, 'npm test']);
+    const last = commands.find((c) => c.command === 'npm test');
+    expect(last, `block after ${line}`).toBeDefined();
+    expect(last?.workingDirectory).toBeUndefined();
+  });
+
+  it('keeps the reviewer scenario working: echo mentioning cd, then a real command', () => {
+    const commands = runBlock(['echo Now cd into the app', 'npm run typecheck']);
+    expect(commands.map((c) => c.command)).toEqual([
+      'echo Now cd into the app',
+      'npm run typecheck',
+    ]);
+  });
+
+  it.each([
+    ['at the start', 'cd frontend'],
+    ['after env assignments', 'CI=1 NODE_ENV=test cd frontend'],
+    ['after &&', 'true && cd frontend'],
+  ])('still follows a real cd %s', (_label, line) => {
+    const commands = runBlock([line, 'npm test']);
+    expect(commands.find((c) => c.command === 'npm test')?.workingDirectory).toBe('frontend');
+  });
+
+  it.each([
+    ['after ;', 'npm run lint; cd other'],
+    ['after ||', 'npm run lint || cd other'],
+    ['after |', 'echo hi | cd other'],
+    ['after &', 'npm run lint & cd other'],
+    ['after {', '{ cd other; }'],
+    ['after then', 'if true; then cd other; fi'],
+    ['after do', 'for d in a; do cd other; done'],
+    ['after else', 'if false; then true; else cd other; fi'],
+    ['after !', '! cd other'],
+  ])('still drops the rest of the block for a cd hiding %s', (_label, line) => {
+    const commands = runBlock(['npm run first', line, 'npm test']).map((c) => c.command);
+    expect(commands).toContain('npm run first');
+    expect(commands).not.toContain('npm test');
+  });
+
+  it('stays fail-closed for an unparseable segment that really starts with cd', () => {
+    const commands = runBlock(['cd "$APP_DIR" && npm run lint', 'npm test']).map((c) => c.command);
+    expect(commands).not.toContain('npm test');
+  });
+});

@@ -1791,9 +1791,22 @@ type BaselineSegmentAnalysis =
   | { kind: 'cd'; workingDirectory: string | undefined }
   | { kind: 'stop' };
 
-const CD_WORD_IN_SEGMENT_RE = /(?:^|\s)(?:cd|pushd|popd)(?:\s|$)/;
-const CD_WORD_IN_RAW_COMMAND_RE = /(?:^|[\s;&|])(?:cd|pushd|popd)(?=$|[\s;&|])/g;
+// A `cd`/`pushd`/`popd` only changes directory when it is the command being run: at the
+// start of the text, after a separator (`;` `&` `|` `{` `!`), or after a shell keyword
+// (`then`, `do`, ...), optionally behind `VAR=value` assignments. `echo Now cd into the
+// app` and `npm run cd` merely mention the word.
+const CD_COMMAND_POSITION_SOURCE =
+  '(?:^|[;&|{!]|\\b(?:then|do|else|elif|if|while|until|time)\\b)\\s*' +
+  '(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*(?:cd|pushd|popd)(?=$|[\\s;&|])';
 const QUOTED_TEXT_RE = /'[^']*'|"(?:[^"\\]|\\.)*"/g;
+
+function withoutQuotedText(text: string): string {
+  return text.replace(QUOTED_TEXT_RE, ' ');
+}
+
+function hasCdInCommandPosition(text: string): boolean {
+  return new RegExp(CD_COMMAND_POSITION_SOURCE).test(withoutQuotedText(text));
+}
 
 /**
  * Classifies one `&&`-separated segment of a workflow command. `stop` means a directory
@@ -1806,7 +1819,7 @@ function analyzeBaselineSegment(
 ): BaselineSegmentAnalysis {
   const tokenized = tokenizeCommand(segment);
   if (!tokenized.ok) {
-    return CD_WORD_IN_SEGMENT_RE.test(segment) ? { kind: 'stop' } : { kind: 'ignore' };
+    return hasCdInCommandPosition(segment) ? { kind: 'stop' } : { kind: 'ignore' };
   }
   const envFree = stripLeadingEnvTokens(tokenized.tokens);
   const head = envFree[0];
@@ -1838,7 +1851,9 @@ function analyzeBaselineSegment(
 }
 
 function countCdWords(text: string): number {
-  return (text.replace(QUOTED_TEXT_RE, ' ').match(CD_WORD_IN_RAW_COMMAND_RE) ?? []).length;
+  return Array.from(
+    withoutQuotedText(text).matchAll(new RegExp(CD_COMMAND_POSITION_SOURCE, 'g')),
+  ).length;
 }
 
 export type WorkingDirectoryAfter =
