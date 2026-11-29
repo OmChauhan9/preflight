@@ -687,7 +687,10 @@ const SAFE_STANDALONE_FLAGS: ReadonlySet<string> = new Set([
   '--no-warn-ignored',
 ]);
 
-const SAFE_PATTERN_VALUE_FLAGS: ReadonlySet<string> = new Set([
+// Test-name filters. A filter that matches no test runs zero tests and (for vitest, jest,
+// mocha, node --test) still exits 0, which Preflight would report as "these checks
+// passed". They are only accepted when the CI command carries the same flag and value.
+const TEST_NAME_FILTER_FLAGS: ReadonlySet<string> = new Set([
   '-t',
   '--testNamePattern',
   '--test-name-pattern',
@@ -1964,14 +1967,32 @@ function isToolAllowedPatternValueFlag(
   flagName: string,
   signature: readonly string[],
 ): boolean {
-  if (flagName === '-t' && isTscSignature(signature)) {
+  return (
+    PYTEST_ONLY_PATTERN_VALUE_FLAGS.has(flagName) && isPytestSignature(signature)
+  );
+}
+
+function isMochaSignature(signature: readonly string[]): boolean {
+  return signature.some(
+    (token) => posixPath.basename(token.replace(/\\/g, '/')) === 'mocha',
+  );
+}
+
+function isTestNameFilterFlag(
+  flagName: string,
+  signature: readonly string[],
+): boolean {
+  if (isTscSignature(signature)) {
     return false;
   }
   return (
-    SAFE_PATTERN_VALUE_FLAGS.has(flagName) ||
-    (PYTEST_ONLY_PATTERN_VALUE_FLAGS.has(flagName) &&
-      isPytestSignature(signature))
+    TEST_NAME_FILTER_FLAGS.has(flagName) ||
+    (flagName === '-f' && isMochaSignature(signature))
   );
+}
+
+function testNameFilterRefusal(flagName: string): string {
+  return `Test-name filter flag "${flagName}" is not allowed unless the same flag and value appear in the CI workflow command (a filter that matches no test runs zero tests and still exits 0)`;
 }
 
 function validateFlagValue(
@@ -2355,6 +2376,9 @@ function validateScopedArguments(
         if (DANGEROUS_FLAGS.has(flagName)) {
           return `Disallowed dangerous flag "${flagName}" (not present verbatim in CI workflow command)`;
         }
+        if (isTestNameFilterFlag(flagName, signature)) {
+          return testNameFilterRefusal(flagName);
+        }
         if (!isSafeValueFlag(flagName, signature)) {
           return `Disallowed flag "${flagName}" (not present in CI workflow command or scoping allowlist)`;
         }
@@ -2376,6 +2400,9 @@ function validateScopedArguments(
       }
       if (DANGEROUS_FLAGS.has(arg)) {
         return `Disallowed dangerous flag "${arg}" (not present verbatim in CI workflow command)`;
+      }
+      if (isTestNameFilterFlag(arg, signature)) {
+        return testNameFilterRefusal(arg);
       }
 
       if (SAFE_STANDALONE_FLAGS.has(arg)) {

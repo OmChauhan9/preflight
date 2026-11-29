@@ -214,3 +214,83 @@ describe('[C4] tsc / vue-tsc / typecheck scripts are exact-match only', () => {
     expect(allowed('npx eslint src/a.ts', WORKFLOWS, cwd)).toBe(true);
   });
 });
+
+describe('[F5] test-name filter flags are refused unless the CI command has them', () => {
+  const WORKFLOWS = [
+    wf('npx vitest run'),
+    wf('npx jest'),
+    wf('pytest'),
+    wf('python -m pytest'),
+    wf('npx mocha'),
+    wf('npm test'),
+    wf('node --test'),
+  ];
+
+  it.each([
+    'npx vitest run -t xyzzynomatch',
+    'npx vitest run --testNamePattern xyzzynomatch',
+    'npx vitest run --testNamePattern=xyzzynomatch',
+    'npx vitest run --test-name-pattern xyzzynomatch',
+    'npx vitest run -t xyzzynomatch tests/a.test.js',
+    'npx jest -t xyzzynomatch',
+    'npx jest --testNamePattern=xyzzynomatch',
+    'pytest -k xyzzynomatch',
+    'pytest tests/test_a.py -k xyzzynomatch',
+    'python -m pytest -k xyzzynomatch',
+    'npx mocha --grep xyzzynomatch',
+    'npx mocha --grep=xyzzynomatch',
+    'npx mocha -g xyzzynomatch',
+    'npx mocha --fgrep xyzzynomatch',
+    'npx mocha -f xyzzynomatch',
+    'npx mocha -f json', // mocha's -f is --fgrep, not a formatter
+    'npm test -- -t xyzzynomatch',
+    'node --test --test-name-pattern=xyzzynomatch',
+  ])('refuses %s', (candidate) => {
+    const cwd = createRepo(['tests/a.test.js', 'tests/test_a.py']);
+    const decision = checkCommandAllowlist(candidate, WORKFLOWS, { cwd });
+    expect(decision.allowed).toBe(false);
+  });
+
+  it('explains that a filter can run zero tests and still pass', () => {
+    const cwd = createRepo([]);
+    const decision = checkCommandAllowlist('npx vitest run -t xyzzynomatch', WORKFLOWS, {
+      cwd,
+    });
+    expect(decision.allowed).toBe(false);
+    if (!decision.allowed) {
+      expect(decision.reason).toMatch(/filter/i);
+    }
+  });
+
+  it('allows the same flag and value when it appears in the CI baseline command', () => {
+    const cwd = createRepo(['tests/a.test.js', 'tests/test_a.py']);
+    expect(
+      allowed('pytest -k "not slow" tests/test_a.py', [wf('pytest -k "not slow"')], cwd),
+    ).toBe(true);
+    expect(
+      allowed('pytest -k "not slow"', [wf('pytest -k "not slow"')], cwd),
+    ).toBe(true);
+    expect(
+      allowed('npx mocha --grep=unit tests/a.test.js', [wf('npx mocha --grep=unit')], cwd),
+    ).toBe(true);
+    expect(
+      allowed('npx vitest run -t login tests/a.test.js', [wf('npx vitest run -t login')], cwd),
+    ).toBe(true);
+  });
+
+  it('still refuses a different filter value than the CI command', () => {
+    const cwd = createRepo(['tests/test_a.py']);
+    expect(
+      allowed('pytest -k other tests/test_a.py', [wf('pytest -k "not slow"')], cwd),
+    ).toBe(false);
+    expect(
+      allowed('pytest -k "not slow" -k other', [wf('pytest -k "not slow"')], cwd),
+    ).toBe(false);
+  });
+
+  it('does not touch the pytest marker flag or unrelated flags', () => {
+    const cwd = createRepo(['tests/test_a.py']);
+    expect(allowed('pytest -m unit tests/test_a.py', WORKFLOWS, cwd)).toBe(true);
+    expect(allowed('pytest --verbose tests/test_a.py', WORKFLOWS, cwd)).toBe(true);
+  });
+});

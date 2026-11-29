@@ -189,9 +189,9 @@ describe('checkCommandAllowlist', () => {
   it.each([
     ['npx vitest run test/cli.test.ts', 'npx', ['vitest', 'run', 'test/cli.test.ts']],
     [
-      'pytest tests/test_auth.py -k login',
+      'pytest tests/test_auth.py -q',
       'pytest',
-      ['tests/test_auth.py', '-k', 'login'],
+      ['tests/test_auth.py', '-q'],
     ],
     [
       'pytest tests/test_auth.py::TestAuth::test_login --exitfirst -q --maxfail=1',
@@ -202,7 +202,7 @@ describe('checkCommandAllowlist', () => {
     ['ruff check src/app.py', 'ruff', ['check', 'src/app.py']],
     ['pnpm typecheck', 'pnpm', ['typecheck']],
     ['yarn test test/foo.test.ts', 'yarn', ['test', 'test/foo.test.ts']],
-    ['uv run pytest tests/test_a.py -k foo', 'uv', ['run', 'pytest', 'tests/test_a.py', '-k', 'foo']],
+    ['uv run pytest tests/test_a.py -q', 'uv', ['run', 'pytest', 'tests/test_a.py', '-q']],
     ['python -m pytest tests/test_a.py', 'python', ['-m', 'pytest', 'tests/test_a.py']],
   ])('allows scoped narrower CI command: %s', (command, binary, args) => {
     const decision = checkCommandAllowlist(command, standardWorkflows);
@@ -428,7 +428,7 @@ describe('checkCommandAllowlist', () => {
       // Valid repo-contained targets with pytest ::nodeid, Go /..., and :line suffixes
       expect(
         checkCommandAllowlist(
-          'pytest tests/test_auth.py::TestAuth::test_login -k login',
+          'pytest tests/test_auth.py::TestAuth::test_login',
           workflows,
           { cwd: repoDir },
         ).allowed,
@@ -771,8 +771,14 @@ describe('checkCommandAllowlist', () => {
     expect(
       checkCommandAllowlist('pytest --verbose tests/test_a.py', workflows).allowed,
     ).toBe(true);
+    // Test-name filters can select zero tests and still exit 0 ([F5]), so they are
+    // refused unless the CI command carries the same flag.
     expect(
       checkCommandAllowlist('npx vitest run -t "login"', workflows).allowed,
+    ).toBe(false);
+    expect(
+      checkCommandAllowlist('npx vitest run -t "login"', [wf('npx vitest run -t "login"')])
+        .allowed,
     ).toBe(true);
     // Verbatim baseline flags remain allowed while altered values are refused
     expect(
