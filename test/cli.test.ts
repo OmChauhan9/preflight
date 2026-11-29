@@ -249,6 +249,8 @@ function makeBenchReport(
 ): BenchReport {
   const report: BenchReport = {
     mode: 'triage',
+    strategy: 'llm',
+    commandSource: 'workflows',
     provider: options.provider ?? meta.provider,
     model: options.model ?? meta.model,
     baseUrl: options.baseUrl ?? meta.baseUrl,
@@ -258,12 +260,19 @@ function makeBenchReport(
       totalCases: 2,
       failedCases: 1,
       passingCases: 1,
+      catchableFailing: 1,
+      uncatchableFailing: 0,
       caught: 1,
       commandCaught: 1,
       targetCaught: 1,
       missed: 0,
       falseAlarms: 0,
+      recall: 1,
+      falseAlarmRate: 0,
+      precision: 1,
       allowlistRefusals: 0,
+      noChecksRun: 0,
+      allowedCommandsProposed: 2,
       errors: options.errors ?? 0,
       medianWallMs: 215.4,
       p95WallMs: 310.2,
@@ -356,6 +365,7 @@ describe('preflight CLI bench command', () => {
       cwd: '/repo',
       think: false,
       secrets: [],
+      commandSource: 'workflows',
     });
     expect(output).toContain('ollama');
     expect(output).toContain('qwen2.5-coder:7b');
@@ -483,6 +493,7 @@ describe('preflight CLI bench command', () => {
       outDir: path.resolve('/workspace/app', 'bench/results'),
       think: true,
       secrets: ['test-groq-key'],
+      commandSource: 'workflows',
     });
     expect(captured.stderr).toEqual([]);
   });
@@ -530,6 +541,7 @@ describe('preflight CLI bench command', () => {
         outDir: path.resolve('/repo', 'out-dir'),
         think: true,
         secrets: [],
+        commandSource: 'workflows',
       });
       expect(captured.stderr).toEqual([]);
     }
@@ -560,6 +572,7 @@ describe('preflight CLI bench command', () => {
         delayMs: testCase.expectedDelayMs,
         think: false,
         secrets: [],
+        commandSource: 'workflows',
       });
       expect(captured.stderr).toEqual([]);
     }
@@ -1237,7 +1250,7 @@ describe('preflight CLI validation and secret redaction', () => {
     const customSecret = 'cli-bench-out-unprefixed-secret-8888';
     const captured = createCapturedIo();
     const code = await runCli(
-      ['bench', '--cases-dir', casesDir, '--out', outDir],
+      ['bench', '--baseline', 'table', '--cases-dir', casesDir, '--out', outDir],
       captured.io,
       {
         cwd: tempRoot,

@@ -855,7 +855,7 @@ describe('Scenario 5: Malformed LLM JSON across Think, Explain, Check, Bench, an
     ]);
 
     const benchReport = await runBench(
-      { cwd: repoDir, casesDir },
+      { commandSource: 'table', cwd: repoDir, casesDir },
       benchMock.client,
       DEFAULT_META,
     );

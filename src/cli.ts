@@ -4,11 +4,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   formatBenchReport,
+  runBaselineBench,
   runBench,
   type BenchClientMeta,
+  type BenchCommandSource,
   type BenchOptions,
   type BenchReport,
   type BenchStatusFilter,
+  type GhExecFn,
 } from './bench/index.js';
 import {
   formatCheckReport,
@@ -74,6 +77,10 @@ export interface CliDependencies {
     client: LlmClient,
     clientMeta: BenchClientMeta,
   ) => Promise<BenchReport>;
+  /** Runs the no-LLM baseline (`bench --no-llm`); needs no client and no API key. */
+  runBaselineBenchFn?: (options: BenchOptions) => Promise<BenchReport>;
+  /** `gh` runner for `bench` workflow fetching (tests); defaults to the installed `gh` CLI. */
+  ghExec?: GhExecFn;
   installHookFn?: typeof installPrePushHook;
   readFileFn?: (filePath: string) => string;
 }
@@ -122,10 +129,15 @@ const ALLOWED_FLAGS_BY_COMMAND: Readonly<
     '--limit',
     '--delay',
     '--out',
+    '--baseline',
+    '--no-llm',
+    '--workflows-cache',
   ]),
 };
 
 const VALID_BENCH_LANGUAGES = ['javascript', 'typescript', 'python'] as const;
+
+const VALID_BENCH_BASELINES: readonly BenchCommandSource[] = ['workflows', 'table'];
 
 const VALID_BENCH_STATUSES: readonly BenchStatusFilter[] = [
   'fail',
@@ -173,6 +185,15 @@ const USAGE = [
   '  --limit <n>            Limit the number of benchmark cases to run',
   '  --delay <ms>           Delay in milliseconds between benchmark cases (default: 0)',
   '  --out <dir>            Write benchmark summary.md and results.json to directory',
+  '  --baseline <workflows|table>',
+  '                         Where bench CI commands come from (default: workflows = the repo\'s real',
+  '                         .github/workflows at each case\'s head SHA, fetched with `gh`; table =',
+  '                         LEGACY hand-written command table, kept only to reproduce the old run)',
+  '  --workflows-cache <dir>',
+  '                         Cache for fetched workflow files (default: ~/.cache/preflight-bench;',
+  '                         must be outside the repository)',
+  '  --no-llm               Bench the trivial no-LLM baseline (every workflow command, every changed',
+  '                         file) through the same scorer; needs no API key',
   '  --json                 Emit machine-readable JSON output',
   '  --think                Enable model reasoning mode',
   '  -h, --help             Show this help message',
@@ -204,9 +225,12 @@ interface ParsedCliArgs {
   limit?: number;
   delayMs?: number;
   outDir?: string;
+  baseline?: BenchCommandSource;
+  workflowsCache?: string;
   json: boolean;
   think: boolean;
   noVerify: boolean;
+  noLlm: boolean;
   hook: boolean;
   force: boolean;
 }
@@ -247,6 +271,20 @@ function parseBenchStatus(
   }
   io.stderr(
     `Invalid value for --status: "${rawValue}". Expected one of: ${VALID_BENCH_STATUSES.join(', ')}.`,
+  );
+  return null;
+}
+
+function parseBenchBaseline(
+  rawValue: string,
+  io: CliIo,
+): BenchCommandSource | null {
+  const normalized = rawValue.trim().toLowerCase();
+  if (normalized === 'workflows' || normalized === 'table') {
+    return normalized;
+  }
+  io.stderr(
+    `Invalid value for --baseline: "${rawValue}". Expected one of: ${VALID_BENCH_BASELINES.join(', ')}.`,
   );
   return null;
 }
@@ -350,6 +388,7 @@ function parseCliArgs(
     json: false,
     think: false,
     noVerify: false,
+    noLlm: false,
     hook: false,
     force: false,
   };
@@ -377,6 +416,11 @@ function parseCliArgs(
 
     if (token === '--no-verify') {
       parsed.noVerify = true;
+      continue;
+    }
+
+    if (token === '--no-llm') {
+      parsed.noLlm = true;
       continue;
     }
 
@@ -548,6 +592,30 @@ function parseCliArgs(
       continue;
     }
 
+    if (token === '--baseline' || token.startsWith('--baseline=')) {
+      const read = readFlagValue(argv, i, '--baseline', io);
+      if (!read.ok) {
+        return null;
+      }
+      const baseline = parseBenchBaseline(read.value, io);
+      if (baseline === null) {
+        return null;
+      }
+      parsed.baseline = baseline;
+      i = read.nextIndex;
+      continue;
+    }
+
+    if (token === '--workflows-cache' || token.startsWith('--workflows-cache=')) {
+      const read = readFlagValue(argv, i, '--workflows-cache', io);
+      if (!read.ok) {
+        return null;
+      }
+      parsed.workflowsCache = read.value;
+      i = read.nextIndex;
+      continue;
+    }
+
     if (token.startsWith('-')) {
       io.stderr(`Unknown option: ${token}`);
       return null;
@@ -619,6 +687,15 @@ function collectProvidedFlags(parsed: ParsedCliArgs): string[] {
   if (parsed.outDir !== undefined) {
     flags.push('--out');
   }
+  if (parsed.baseline !== undefined) {
+    flags.push('--baseline');
+  }
+  if (parsed.workflowsCache !== undefined) {
+    flags.push('--workflows-cache');
+  }
+  if (parsed.noLlm) {
+    flags.push('--no-llm');
+  }
   return flags;
 }
 
@@ -639,6 +716,44 @@ function validateCommandFlags(
     `${label} ${incompatible.join(', ')} not supported for "${command}".\nRun "preflight --help" for usage.`,
   );
   return false;
+}
+
+/**
+ * Rejects `bench` flag combinations that cannot mean what the user intends, instead of silently
+ * ignoring one of them.
+ */
+function validateBenchFlagCombinations(parsed: ParsedCliArgs, io: CliIo): boolean {
+  if (parsed.noLlm) {
+    const llmOnly: string[] = [];
+    if (parsed.provider !== undefined) {
+      llmOnly.push('--provider');
+    }
+    if (parsed.model !== undefined) {
+      llmOnly.push('--model');
+    }
+    if (parsed.think) {
+      llmOnly.push('--think');
+    }
+    if (parsed.delayMs !== undefined) {
+      llmOnly.push('--delay');
+    }
+    if (parsed.envFile !== undefined) {
+      llmOnly.push('--env-file');
+    }
+    if (llmOnly.length > 0) {
+      io.stderr(
+        `${llmOnly.join(', ')} cannot be combined with --no-llm: the no-LLM baseline calls no model and reads no API key.`,
+      );
+      return false;
+    }
+  }
+  if (parsed.workflowsCache !== undefined && parsed.baseline === 'table') {
+    io.stderr(
+      '--workflows-cache cannot be combined with --baseline table: the legacy table fetches no workflow files.',
+    );
+    return false;
+  }
+  return true;
 }
 
 function collectEnvSecrets(env: EnvSource): string[] {
@@ -726,6 +841,9 @@ export async function runCli(
   if (!validateCommandFlags(command, parsed, io)) {
     return 1;
   }
+  if (command === 'bench' && !validateBenchFlagCombinations(parsed, io)) {
+    return 1;
+  }
 
   const cwd = deps.cwd ?? process.cwd();
   const baseEnv = deps.env ?? process.env;
@@ -735,6 +853,7 @@ export async function runCli(
   const runCheckFn = deps.runCheckFn ?? runCheck;
   const runExplainFn = deps.runExplainFn ?? runExplain;
   const runBenchFn = deps.runBenchFn ?? runBench;
+  const runBaselineBenchFn = deps.runBaselineBenchFn ?? runBaselineBench;
   const installHookFn = deps.installHookFn ?? installPrePushHook;
   const readFileFn =
     deps.readFileFn ?? ((filePath: string) => readFileSync(filePath, 'utf8'));
@@ -843,17 +962,11 @@ export async function runCli(
       }
 
       case 'bench': {
-        const client = createClient(buildClientOptions(parsed, effectiveEnv));
-        const clientMeta: BenchClientMeta = {
-          provider: client.provider,
-          model: client.model,
-          baseUrl: client.baseUrl,
-        };
-
         const benchOptions: BenchOptions = {
           cwd,
           think: parsed.think,
           secrets: envSecrets,
+          commandSource: parsed.baseline ?? 'workflows',
         };
         if (parsed.casesDir !== undefined) {
           benchOptions.casesDir = path.resolve(cwd, parsed.casesDir);
@@ -876,8 +989,26 @@ export async function runCli(
         if (parsed.outDir !== undefined) {
           benchOptions.outDir = path.resolve(cwd, parsed.outDir);
         }
+        if (parsed.workflowsCache !== undefined) {
+          benchOptions.workflowsCacheDir = path.resolve(cwd, parsed.workflowsCache);
+        }
+        if (deps.ghExec !== undefined) {
+          benchOptions.ghExec = deps.ghExec;
+        }
 
-        const report = await runBenchFn(benchOptions, client, clientMeta);
+        let report: BenchReport;
+        if (parsed.noLlm) {
+          // No model and no API key: never create a client.
+          report = await runBaselineBenchFn(benchOptions);
+        } else {
+          const client = createClient(buildClientOptions(parsed, effectiveEnv));
+          const clientMeta: BenchClientMeta = {
+            provider: client.provider,
+            model: client.model,
+            baseUrl: client.baseUrl,
+          };
+          report = await runBenchFn(benchOptions, client, clientMeta);
+        }
         if (parsed.json) {
           io.stdout(stringifyRedactedJson(report, envSecrets));
         } else {
@@ -923,7 +1054,9 @@ if (isMainModule()) {
   const hasExplicitEnvFile = cliArgs.some(
     (arg) => arg === '--env-file' || arg.startsWith('--env-file='),
   );
-  if (!hasExplicitEnvFile) {
+  // `bench --no-llm` needs no API key, so it never reads an env file.
+  const needsNoEnv = cliArgs.includes('--no-llm');
+  if (!hasExplicitEnvFile && !needsNoEnv) {
     loadEnv();
   }
   void runCli(cliArgs).then((code) => {

@@ -578,9 +578,14 @@ describe('percentile & aggregateBenchMetrics', () => {
       commandCaught: true,
       targetCaught: true,
       falseAlarm: null,
+      catchable: true,
+      uncatchableReason: null,
+      noChecksRun: false,
       predictedCommands: ['npm run test-ci'],
       allowedCommands: ['npm run test-ci'],
       refusedCommands: [],
+      workflowFiles: ['ci.yml'],
+      workflowCommandCount: 2,
       affectedJobs: ['test'],
       likelyFailureCount: 1,
       likelyFailures: [],
@@ -664,12 +669,20 @@ describe('percentile & aggregateBenchMetrics', () => {
       totalCases: 6,
       failedCases: 4,
       passingCases: 2,
+      // case-6 errored, so only case-1..3 are catchable failing cases.
+      catchableFailing: 3,
+      uncatchableFailing: 0,
       caught: 2,
       commandCaught: 1,
       targetCaught: 2,
       missed: 1,
       falseAlarms: 1,
+      recall: 0.6667,
+      falseAlarmRate: 0.5,
+      precision: 0.6667,
       allowlistRefusals: 3,
+      noChecksRun: 0,
+      allowedCommandsProposed: 5,
       errors: 1,
       // Errored case-6 (600ms/550ms) is excluded from latency percentiles.
       medianWallMs: 300,
@@ -690,9 +703,14 @@ describe('percentile & aggregateBenchMetrics', () => {
       commandCaught: true,
       targetCaught: true,
       falseAlarm: null,
+      catchable: true,
+      uncatchableReason: null,
+      noChecksRun: false,
       predictedCommands: ['npm run test-ci'],
       allowedCommands: ['npm run test-ci'],
       refusedCommands: [],
+      workflowFiles: ['ci.yml'],
+      workflowCommandCount: 2,
       affectedJobs: ['test'],
       likelyFailureCount: 1,
       likelyFailures: [],
@@ -831,6 +849,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
 
     const report = await runBench(
       {
+        commandSource: 'table',
         cwd: REPO_ROOT,
         casesDir,
         outDir,
@@ -897,8 +916,8 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     expect(summaryDisk).toContain('`triage`');
     expect(summaryDisk).toContain('Honesty Note');
     expect(summaryDisk).toContain('distinct from full local repository checkout');
-    expect(summaryDisk).toContain('Caught (allowlisted command) / failedCases');
-    expect(summaryDisk).toContain('Target Hit (diagnostic) / failedCases');
+    expect(summaryDisk).toContain('Caught / catchable failing (recall)');
+    expect(summaryDisk).toContain('Target Hit (diagnostic) / failing');
     expect(summaryDisk).toContain('case-01-fail-ok');
     expect(summaryDisk).toContain('case-02-fail-http-error');
     expect(summaryDisk).toContain('case-03-pass-clean');
@@ -914,11 +933,12 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     const formattedCli = formatBenchReport(report);
     expect(formattedCli).toContain('Preflight Benchmark (triage)');
     expect(formattedCli).toContain('ollama / qwen2.5-coder:7b');
-    expect(formattedCli).toContain('Caught (allowlisted command): 1 / 2');
+    // The errored failing case is excluded from the recall denominator (and flagged below).
+    expect(formattedCli).toContain('Recall (caught / catchable) : 1 / 1');
     expect(formattedCli).toContain('Target Hit (diagnostic)     : 1 / 2');
     expect(formattedCli).toContain('0 / 1');
     expect(formattedCli).toContain('Allowlist refusals          : 0');
-    expect(formattedCli).toContain('Errors                      : 1');
+    expect(formattedCli).toContain('Errors                      : 1 (errored cases are excluded from recall)');
     expect(formattedCli).toContain('200.0 tok/s');
     expect(formattedCli).toContain('Output not written');
     expect(formattedCli).not.toContain('sk-topsecretvalue1234567890');
@@ -948,6 +968,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
 
     const report = await runBench(
       {
+        commandSource: 'table',
         cwd: REPO_ROOT,
         casesDir,
         outDir,
@@ -1000,6 +1021,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
 
     const report = await runBench(
       {
+        commandSource: 'table',
         cwd: REPO_ROOT,
         casesDir,
         outDir,
@@ -1054,6 +1076,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
 
     const report = await runBench(
       {
+        commandSource: 'table',
         cwd: REPO_ROOT,
         casesDir,
         outDir,
@@ -1105,7 +1128,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     };
 
     const report = await runBench(
-      { cwd: REPO_ROOT, casesDir },
+      { commandSource: 'table', cwd: REPO_ROOT, casesDir },
       mockClient,
       {
         provider: 'ollama',
@@ -1164,6 +1187,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     // Default casesDir inside options.cwd -> relative POSIX 'bench/cases'
     const report = await runBench(
       {
+        commandSource: 'table',
         cwd: tempRepo,
         outDir: 'bench/results',
       },
@@ -1202,6 +1226,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     // Same directory as options.cwd -> '.'
     const dotReport = await runBench(
       {
+        commandSource: 'table',
         cwd: casesDir,
         casesDir: '.',
       },
@@ -1214,6 +1239,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     const otherCwd = createTempDir('preflight-bench-other-cwd-');
     const outsideReport = await runBench(
       {
+        commandSource: 'table',
         cwd: otherCwd,
         casesDir,
       },
@@ -1280,6 +1306,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
 
     const report = await runBench(
       {
+        commandSource: 'table',
         cwd: REPO_ROOT,
         casesDir,
         delayMs: 4200,
@@ -1307,6 +1334,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     const singleDelays: number[] = [];
     const singleReport = await runBench(
       {
+        commandSource: 'table',
         cwd: REPO_ROOT,
         casesDir,
         limit: 1,
@@ -1325,6 +1353,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     const zeroDelays: number[] = [];
     const zeroReport = await runBench(
       {
+        commandSource: 'table',
         cwd: REPO_ROOT,
         casesDir,
         delayMs: 0,
@@ -1375,6 +1404,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
       await expect(
         runBench(
           {
+            commandSource: 'table',
             cwd: REPO_ROOT,
             casesDir,
             delayMs: invalidDelay,

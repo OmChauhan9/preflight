@@ -100,7 +100,7 @@ function formatRecentCiLogSection(
   };
 }
 
-function formatCiCommandsSection(commands: readonly WorkflowCommand[]): string {
+export function formatCiCommandsSection(commands: readonly WorkflowCommand[]): string {
   const lines: string[] = ['## CI Workflow Commands'];
   if (commands.length === 0) {
     lines.push('(no workflow commands found)');
