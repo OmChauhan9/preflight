@@ -9,6 +9,7 @@ import {
   collectGitDiff,
   DEFAULT_MAX_INPUT_TOKENS,
   estimateTokens,
+  extractPythonImports,
   findAffectedTestsAndNeighbors,
   gatherContext,
   GatherGitError,
@@ -242,6 +243,214 @@ describe('workflow YAML parser & loader', () => {
       },
     ]);
   });
+
+  it('skips steps with non-POSIX step or job default shells while keeping unset and POSIX shells', () => {
+    const yaml = [
+      'name: Shell Filtering',
+      'jobs:',
+      '  mixed:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - name: Unset shell',
+      '        run: npm run lint',
+      '      - name: Bash shell',
+      '        shell: bash',
+      '        run: npm test',
+      '      - name: Sh shell',
+      '        shell: sh',
+      '        run: npm run build',
+      '      - name: Custom bash template',
+      '        shell: bash -e {0}',
+      '        run: npm run typecheck',
+      '      - name: Python shell',
+      '        shell: python',
+      '        run: print("skip python")',
+      '      - name: Pwsh shell',
+      '        shell: pwsh',
+      '        run: Write-Host "skip pwsh"',
+      '      - name: Cmd shell',
+      '        shell: cmd',
+      '        run: dir /b',
+      '      - name: PowerShell shell',
+      '        shell: powershell',
+      '        run: Get-ChildItem',
+      '      - name: Late shell key',
+      '        run: print("skip late python")',
+      '        shell: python',
+      '  python-default:',
+      '    runs-on: ubuntu-latest',
+      '    defaults:',
+      '      run:',
+      '        shell: python',
+      '    steps:',
+      '      - name: Inherited python',
+      '        run: import sys; sys.exit(0)',
+      '      - name: Override back to bash',
+      '        shell: bash',
+      '        run: pytest -q',
+      '  after-python-default:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - name: Unset after job default',
+      '        run: npm run check',
+    ].join('\n');
+
+    const commands = parseWorkflowYaml('.github/workflows/shells.yml', yaml);
+
+    expect(commands).toEqual([
+      {
+        file: '.github/workflows/shells.yml',
+        job: 'mixed',
+        stepName: 'Unset shell',
+        command: 'npm run lint',
+      },
+      {
+        file: '.github/workflows/shells.yml',
+        job: 'mixed',
+        stepName: 'Bash shell',
+        command: 'npm test',
+      },
+      {
+        file: '.github/workflows/shells.yml',
+        job: 'mixed',
+        stepName: 'Sh shell',
+        command: 'npm run build',
+      },
+      {
+        file: '.github/workflows/shells.yml',
+        job: 'mixed',
+        stepName: 'Custom bash template',
+        command: 'npm run typecheck',
+      },
+      {
+        file: '.github/workflows/shells.yml',
+        job: 'python-default',
+        stepName: 'Override back to bash',
+        command: 'pytest -q',
+      },
+      {
+        file: '.github/workflows/shells.yml',
+        job: 'after-python-default',
+        stepName: 'Unset after job default',
+        command: 'npm run check',
+      },
+    ]);
+  });
+
+  it('skips steps inheriting a non-POSIX workflow defaults.run.shell unless overridden to a POSIX shell', () => {
+    const yaml = [
+      'name: Workflow Default Shell',
+      'defaults:',
+      '  run:',
+      '    shell: pwsh',
+      '    working-directory: packages/app',
+      '',
+      'jobs:',
+      '  inherited-pwsh:',
+      '    runs-on: windows-latest',
+      '    steps:',
+      '      - name: Inherits workflow pwsh',
+      '        run: Write-Output "skip"',
+      '      - name: Overrides workflow pwsh with bash template',
+      '        shell: bash -e {0}',
+      '        run: npm test',
+      '  job-sh-override:',
+      '    runs-on: ubuntu-latest',
+      '    defaults:',
+      '      run:',
+      '        shell: sh',
+      '    steps:',
+      '      - name: Uses job sh default',
+      '        run: npm run lint',
+      '      - name: Overrides job sh with cmd',
+      '        shell: cmd',
+      '        run: echo skip-cmd',
+    ].join('\n');
+
+    const commands = parseWorkflowYaml('.github/workflows/default-shell.yml', yaml);
+
+    expect(commands).toEqual([
+      {
+        file: '.github/workflows/default-shell.yml',
+        job: 'inherited-pwsh',
+        stepName: 'Overrides workflow pwsh with bash template',
+        command: 'npm test',
+        workingDirectory: 'packages/app',
+      },
+      {
+        file: '.github/workflows/default-shell.yml',
+        job: 'job-sh-override',
+        stepName: 'Uses job sh default',
+        command: 'npm run lint',
+        workingDirectory: 'packages/app',
+      },
+    ]);
+  });
+
+  it('preserves 2-space-indented block scalars when - run: | appears directly on the sequence dash line', () => {
+    const yaml = [
+      'name: Two-Space Dash Run Block',
+      'jobs:',
+      '  verify:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - run: |',
+      '        npm test',
+      '        npm run lint',
+      '      - name: Next step',
+      '        run: npm run build',
+      '  compact:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '    - run: |-',
+      '      # run unit tests',
+      '      npx vitest run \\',
+      '        test/gather.test.ts',
+      '    - run: >',
+      '      npx eslint',
+      '      src',
+      '    - run: |',
+      '        npm run typecheck',
+      '      name: Four-space with sibling',
+    ].join('\n');
+
+    const commands = parseWorkflowYaml('.github/workflows/dash-run.yml', yaml);
+
+    expect(commands).toEqual([
+      {
+        file: '.github/workflows/dash-run.yml',
+        job: 'verify',
+        command: 'npm test',
+      },
+      {
+        file: '.github/workflows/dash-run.yml',
+        job: 'verify',
+        command: 'npm run lint',
+      },
+      {
+        file: '.github/workflows/dash-run.yml',
+        job: 'verify',
+        stepName: 'Next step',
+        command: 'npm run build',
+      },
+      {
+        file: '.github/workflows/dash-run.yml',
+        job: 'compact',
+        command: 'npx vitest run test/gather.test.ts',
+      },
+      {
+        file: '.github/workflows/dash-run.yml',
+        job: 'compact',
+        command: 'npx eslint src',
+      },
+      {
+        file: '.github/workflows/dash-run.yml',
+        job: 'compact',
+        stepName: 'Four-space with sibling',
+        command: 'npm run typecheck',
+      },
+    ]);
+  });
 });
 
 describe('static import graph (JS/TS & Python)', () => {
@@ -416,6 +625,81 @@ describe('static import graph (JS/TS & Python)', () => {
     expect(neighborContents.map((n) => n.path)).toEqual([
       'src/myapp/calculator.py',
       'src/myapp/helpers.py',
+    ]);
+  });
+
+  it('ignores fake imports and unbalanced parens inside assigned, prefixed, and call-argument multiline triple-quoted Python strings', () => {
+    const source = [
+      'from textwrap import dedent',
+      '',
+      'TEMPLATE = """',
+      'Section (1: intro',
+      'import fake_assigned',
+      'from .fake_mod import fake_fn',
+      '"""',
+      '',
+      'RAW_DOC = r"""',
+      'Section (2: raw',
+      'import fake_raw',
+      'from fake_raw_mod import fake_raw_fn',
+      '"""',
+      '',
+      "MSG = f'''",
+      'Section (3: formatted',
+      'import fake_fstring',
+      'from fake_fmod import fake_ffn',
+      "'''",
+      '',
+      'HELP = dedent("""',
+      '    Section (4: call arg',
+      '    import fake_dedent',
+      '    from fake_dedent_mod import fake_dedent_fn',
+      '""")',
+      '',
+      'from .real_mod import real_fn',
+      'import real_pkg',
+    ].join('\n');
+
+    expect(extractPythonImports(source)).toEqual([
+      { kind: 'from', dots: 0, module: 'textwrap', names: ['dedent'] },
+      { kind: 'from', dots: 1, module: 'real_mod', names: ['real_fn'] },
+      { kind: 'import', dots: 0, module: 'real_pkg', names: [] },
+    ]);
+  });
+
+  it('ignores fake imports inside triple-quoted Python strings without unbalanced parens and handles prefixed docstrings and escapes', () => {
+    const source = [
+      'r"""',
+      'import fake_docstring',
+      '"""',
+      '',
+      'TEXT = """',
+      'import fake_no_paren',
+      'from .fake_no_paren import nope',
+      '"""',
+      '',
+      'CALL = dedent("""',
+      '    import fake_call',
+      '""")',
+      '',
+      'ESCAPED = """',
+      'keep going \\"\\"\\"',
+      'import fake_after_escaped',
+      '"""',
+      '',
+      'TRAILING_BS = """',
+      'import fake_trailing_bs',
+      '\\\\"""',
+      '',
+      'INLINE = dedent("""inline (""")',
+      '',
+      'from .real_mod import real_fn',
+      'import real_pkg',
+    ].join('\n');
+
+    expect(extractPythonImports(source)).toEqual([
+      { kind: 'from', dots: 1, module: 'real_mod', names: ['real_fn'] },
+      { kind: 'import', dots: 0, module: 'real_pkg', names: [] },
     ]);
   });
 });

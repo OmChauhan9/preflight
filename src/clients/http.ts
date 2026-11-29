@@ -10,6 +10,7 @@ import type {
 const DEFAULT_MAX_RETRIES = 3;
 const DEFAULT_BASE_DELAY_MS = 500;
 const DEFAULT_MAX_DELAY_MS = 10_000;
+const DEFAULT_MAX_RETRY_AFTER_MS = 60_000;
 const MAX_ERROR_BODY_LENGTH = 500;
 
 const REASONING_FORMAT_PROVIDERS: ReadonlySet<string> = new Set([
@@ -75,8 +76,7 @@ function extractCauseDetail(cause: unknown): string | null {
   return null;
 }
 
-function formatNetworkErrorMessage(
-  provider: string,
+function formatSanitizedErrorDetail(
   error: unknown,
   secrets: readonly string[],
 ): string {
@@ -85,9 +85,19 @@ function formatNetworkErrorMessage(
     error instanceof Error ? extractCauseDetail(error.cause) : null;
   const combined =
     causeDetail && !rawMessage.includes(causeDetail)
-      ? `${rawMessage} (${causeDetail})`
+      ? rawMessage.length > 0
+        ? `${rawMessage} (${causeDetail})`
+        : causeDetail
       : rawMessage;
-  const safeMessage = redactSecrets(combined, secrets);
+  return redactSecrets(combined, secrets);
+}
+
+function formatNetworkErrorMessage(
+  provider: string,
+  error: unknown,
+  secrets: readonly string[],
+): string {
+  const safeMessage = formatSanitizedErrorDetail(error, secrets);
   const baseMessage = `${provider} request failed: ${safeMessage}`;
 
   if (provider.trim().toLowerCase() === 'ollama') {
@@ -163,7 +173,7 @@ export function redactSecrets(
 
   sanitized = sanitized.replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]');
   sanitized = sanitized.replace(
-    /Authorization\s*:\s*[^\r\n,;]+/gi,
+    /Authorization\s*:\s*(?:\[REDACTED\]|[^\r\n,;'"}\]\\])+/gi,
     'Authorization: [REDACTED]',
   );
   sanitized = sanitized.replace(
@@ -240,10 +250,16 @@ export function parseRetryAfterMs(
 export function computeRetryDelayMs(
   attempt: number,
   retryAfterMs: number | null,
-  options: { baseDelayMs: number; maxDelayMs: number; random: () => number },
+  options: {
+    baseDelayMs: number;
+    maxDelayMs: number;
+    retryAfterMaxDelayMs?: number;
+    random: () => number;
+  },
 ): number {
   if (retryAfterMs !== null) {
-    return Math.min(options.maxDelayMs, Math.max(0, Math.round(retryAfterMs)));
+    const retryAfterCap = Math.max(0, options.retryAfterMaxDelayMs ?? options.maxDelayMs);
+    return Math.min(retryAfterCap, Math.max(0, Math.round(retryAfterMs)));
   }
 
   const exponential = Math.min(
@@ -400,7 +416,12 @@ export async function postChatCompletion(
 
   const maxRetries = Math.max(0, params.retry?.maxRetries ?? DEFAULT_MAX_RETRIES);
   const baseDelayMs = Math.max(0, params.retry?.baseDelayMs ?? DEFAULT_BASE_DELAY_MS);
-  const maxDelayMs = Math.max(baseDelayMs, params.retry?.maxDelayMs ?? DEFAULT_MAX_DELAY_MS);
+  const explicitMaxDelayMs = params.retry?.maxDelayMs;
+  const maxDelayMs = Math.max(baseDelayMs, explicitMaxDelayMs ?? DEFAULT_MAX_DELAY_MS);
+  const retryAfterMaxDelayMs =
+    explicitMaxDelayMs !== undefined
+      ? maxDelayMs
+      : Math.max(maxDelayMs, DEFAULT_MAX_RETRY_AFTER_MS);
   const sleep = params.retry?.sleep ?? defaultSleep;
   const random = params.retry?.random ?? Math.random;
 
@@ -470,11 +491,22 @@ export async function postChatCompletion(
           const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'));
 
           if (attempt < maxRetries) {
-            const delayMs = computeRetryDelayMs(attempt, retryAfterMs, {
+            const unboundedDelayMs = computeRetryDelayMs(attempt, retryAfterMs, {
               baseDelayMs,
               maxDelayMs,
+              retryAfterMaxDelayMs,
               random,
             });
+            const delayMs =
+              params.timeoutMs !== undefined
+                ? Math.min(
+                    unboundedDelayMs,
+                    Math.max(
+                      0,
+                      Math.floor(params.timeoutMs - (performance.now() - startMs)),
+                    ),
+                  )
+                : unboundedDelayMs;
             try {
               await sleep(delayMs, requestSignal.signal);
             } catch (error) {
@@ -484,7 +516,12 @@ export async function postChatCompletion(
                   { provider: params.provider },
                 );
               }
-              throw error;
+              const safeDetail = formatSanitizedErrorDetail(error, secrets);
+              const detail =
+                safeDetail.trim().length > 0 ? safeDetail : 'Retry backoff interrupted';
+              throw new LlmHttpError(`${params.provider} request failed: ${detail}`, {
+                provider: params.provider,
+              });
             }
             continue;
           }
