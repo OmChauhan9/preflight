@@ -685,3 +685,69 @@ describe('[N5] only a cd in command position counts as a directory change', () =
     expect(commands).not.toContain('npm test');
   });
 });
+
+describe('[N7] << inside arithmetic is a shift, not a heredoc', () => {
+  it.each([
+    'echo $((1 << 4))',
+    'x=$((2<<3))',
+    '(( y = 1 << 2 ))',
+    'echo $(( (1 << 2) + 3 ))',
+    'echo $(( ((1 << 2)) + 3 ))',
+    '(( x <<= 2 ))',
+    'echo "$((1 << 4))" done',
+  ])('keeps the lines after %j', (line) => {
+    expect(splitShellCommands(['npm run first', line, 'npm test'].join('\n'))).toEqual([
+      'npm run first',
+      line,
+      'npm test',
+    ]);
+  });
+
+  it('still finds a real heredoc after an arithmetic expression on the same line', () => {
+    expect(
+      splitShellCommands(
+        ['echo $((1 << 2)) && cat <<EOF', 'rm -rf x', 'EOF', 'npm test'].join('\n'),
+      ),
+    ).toEqual(['echo $((1 << 2)) && cat <<EOF', 'npm test']);
+  });
+
+  it('still drops the rest of the block for a real heredoc that never terminates', () => {
+    expect(splitShellCommands(['echo $((1 << 2))', 'cat <<EOF', 'npm test'].join('\n'))).toEqual(
+      ['echo $((1 << 2))', 'cat <<EOF'],
+    );
+  });
+
+  it('does not change how ordinary heredocs and here-strings are read', () => {
+    expect(splitShellCommands(['cat <<EOF', 'a << b', 'EOF', 'npm test'].join('\n'))).toEqual([
+      'cat <<EOF',
+      'npm test',
+    ]);
+    expect(splitShellCommands(['cat <<< "x"', 'npm test'].join('\n'))).toEqual([
+      'cat <<< "x"',
+      'npm test',
+    ]);
+  });
+
+  it('end to end: a workflow with shell arithmetic keeps its later commands', () => {
+    const commands = parseWorkflowYaml(
+      '.github/workflows/ci.yml',
+      [
+        'on: push',
+        'jobs:',
+        '  test:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: |',
+        '          echo $((1 << 4))',
+        '          npm run lint',
+        '          npm test',
+      ].join('\n'),
+    );
+    expect(commands.map((c) => c.command)).toEqual([
+      'echo $((1 << 4))',
+      'npm run lint',
+      'npm test',
+    ]);
+    expect(checkCommandAllowlist('npm test', commands).allowed).toBe(true);
+  });
+});

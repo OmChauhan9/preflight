@@ -483,7 +483,8 @@ function readHeredocWord(
 /**
  * Finds the heredoc operators (`<<WORD`, `<<-WORD`) of one logical command line, in order.
  * Returns null when an operator is present but its delimiter cannot be determined.
- * Here-strings (`<<<`), quoted text, and trailing comments are not heredocs.
+ * Here-strings (`<<<`), quoted text, arithmetic (`$((1 << 4))`), and trailing comments are
+ * not heredocs.
  */
 function parseHeredocSpecs(command: string): HeredocSpec[] | null {
   const specs: HeredocSpec[] = [];
@@ -526,6 +527,22 @@ function parseHeredocSpecs(command: string): HeredocSpec[] | null {
     }
     if (ch === '#' && (i === 0 || command[i - 1] === ' ' || command[i - 1] === '\t')) {
       break;
+    }
+
+    // Arithmetic (`$(( ))` or `(( ))`): `<<` there is a shift, not a heredoc. Skip to the
+    // matching `))`, counting nested parentheses.
+    if (ch === '(' && command[i + 1] === '(') {
+      let depth = 2;
+      i += 2;
+      while (i < command.length && depth > 0) {
+        if (command[i] === '(') {
+          depth += 1;
+        } else if (command[i] === ')') {
+          depth -= 1;
+        }
+        i += 1;
+      }
+      continue;
     }
 
     if (ch === '<' && command[i + 1] === '<') {
