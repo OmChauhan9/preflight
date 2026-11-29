@@ -1168,6 +1168,14 @@ describe('git diff collection & gatherContext', () => {
     const dir = createTempDir('preflight-merge-base-mock-');
     const seenCalls: string[][] = [];
     const mergeBaseSha = '1234567890abcdef1234567890abcdef12345678';
+    // Flags that keep `git diff` output independent of user git config ([C9]).
+    const neutralFlags = [
+      '--no-color',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--src-prefix=a/',
+      '--dst-prefix=b/',
+    ];
 
     const mockWithMergeBase: GitExecFn = (args) => {
       seenCalls.push(args);
@@ -1193,8 +1201,14 @@ describe('git diff collection & gatherContext', () => {
     expect(res.baseRef).toBe('main');
     expect(res.changedFiles).toEqual(['src/a.ts', 'src/new.ts']);
     expect(seenCalls).toContainEqual(['merge-base', 'main', 'HEAD']);
-    expect(seenCalls).toContainEqual(['diff', mergeBaseSha, '--']);
-    expect(seenCalls).toContainEqual(['diff', '--name-status', mergeBaseSha, '--']);
+    expect(seenCalls).toContainEqual(['diff', mergeBaseSha, ...neutralFlags, '--']);
+    expect(seenCalls).toContainEqual([
+      'diff',
+      '--name-status',
+      mergeBaseSha,
+      ...neutralFlags,
+      '--',
+    ]);
 
     // Fallback to baseRef when merge-base throws
     const fallbackCalls: string[][] = [];
@@ -1221,8 +1235,8 @@ describe('git diff collection & gatherContext', () => {
     const fallbackRes = collectGitDiff({ cwd: dir, baseRef: 'main', gitExec: mockFallback });
     expect(fallbackRes.baseRef).toBe('main');
     expect(fallbackRes.changedFiles).toEqual(['src/fallback.ts']);
-    expect(fallbackCalls).toContainEqual(['diff', 'main', '--']);
-    expect(fallbackCalls).toContainEqual(['diff', '--name-status', 'main', '--']);
+    expect(fallbackCalls).toContainEqual(['diff', 'main', ...neutralFlags, '--']);
+    expect(fallbackCalls).toContainEqual(['diff', '--name-status', 'main', ...neutralFlags, '--']);
   });
 
   it('[R1-M4] skips symlinks escaping outside repo root in git diff synthesis and import graph', () => {

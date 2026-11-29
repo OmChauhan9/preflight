@@ -526,6 +526,20 @@ function resolveMergeBase(
   return baseRef;
 }
 
+/**
+ * Flags that make `git diff` output independent of the user's git configuration:
+ * `color.ui=always` (ANSI escapes), `diff.external` / textconv drivers (arbitrary
+ * programs replacing the diff), and `diff.noprefix` / `diff.mnemonicPrefix` /
+ * `diff.srcPrefix` / `diff.dstPrefix` (paths no longer start with a/ and b/).
+ */
+const DIFF_CONFIG_NEUTRAL_FLAGS: readonly string[] = [
+  '--no-color',
+  '--no-ext-diff',
+  '--no-textconv',
+  '--src-prefix=a/',
+  '--dst-prefix=b/',
+];
+
 export interface CollectGitDiffOptions {
   cwd: string;
   baseRef?: string;
@@ -538,7 +552,7 @@ export function collectGitDiff(options: CollectGitDiffOptions): GitDiffResult {
   const diffRef = resolveMergeBase(options.cwd, baseRef, gitExec);
 
   let trackedDiff: string;
-  const diffArgs = ['diff', diffRef, '--'];
+  const diffArgs = ['diff', diffRef, ...DIFF_CONFIG_NEUTRAL_FLAGS, '--'];
   try {
     trackedDiff = gitExec(diffArgs, options.cwd);
   } catch (error: unknown) {
@@ -556,7 +570,7 @@ export function collectGitDiff(options: CollectGitDiffOptions): GitDiffResult {
 
   try {
     const nameStatusOutput = gitExec(
-      ['diff', '--name-status', diffRef, '--'],
+      ['diff', '--name-status', diffRef, ...DIFF_CONFIG_NEUTRAL_FLAGS, '--'],
       options.cwd,
     );
     const trimmedNameStatus = nameStatusOutput.trimStart();
