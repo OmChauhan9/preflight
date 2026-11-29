@@ -163,7 +163,7 @@ export function redactSecrets(
 
   sanitized = sanitized.replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]');
   sanitized = sanitized.replace(
-    /Authorization\s*:\s*[^\r\n,;]+/gi,
+    /Authorization\s*:\s*(?:\[REDACTED\]|[^\r\n,;'"}\]\\])+/gi,
     'Authorization: [REDACTED]',
   );
   sanitized = sanitized.replace(
