@@ -9,6 +9,7 @@ import {
   collectGitDiff,
   DEFAULT_MAX_INPUT_TOKENS,
   estimateTokens,
+  extractPythonImports,
   findAffectedTestsAndNeighbors,
   gatherContext,
   GatherGitError,
@@ -416,6 +417,81 @@ describe('static import graph (JS/TS & Python)', () => {
     expect(neighborContents.map((n) => n.path)).toEqual([
       'src/myapp/calculator.py',
       'src/myapp/helpers.py',
+    ]);
+  });
+
+  it('ignores fake imports and unbalanced parens inside assigned, prefixed, and call-argument multiline triple-quoted Python strings', () => {
+    const source = [
+      'from textwrap import dedent',
+      '',
+      'TEMPLATE = """',
+      'Section (1: intro',
+      'import fake_assigned',
+      'from .fake_mod import fake_fn',
+      '"""',
+      '',
+      'RAW_DOC = r"""',
+      'Section (2: raw',
+      'import fake_raw',
+      'from fake_raw_mod import fake_raw_fn',
+      '"""',
+      '',
+      "MSG = f'''",
+      'Section (3: formatted',
+      'import fake_fstring',
+      'from fake_fmod import fake_ffn',
+      "'''",
+      '',
+      'HELP = dedent("""',
+      '    Section (4: call arg',
+      '    import fake_dedent',
+      '    from fake_dedent_mod import fake_dedent_fn',
+      '""")',
+      '',
+      'from .real_mod import real_fn',
+      'import real_pkg',
+    ].join('\n');
+
+    expect(extractPythonImports(source)).toEqual([
+      { kind: 'from', dots: 0, module: 'textwrap', names: ['dedent'] },
+      { kind: 'from', dots: 1, module: 'real_mod', names: ['real_fn'] },
+      { kind: 'import', dots: 0, module: 'real_pkg', names: [] },
+    ]);
+  });
+
+  it('ignores fake imports inside triple-quoted Python strings without unbalanced parens and handles prefixed docstrings and escapes', () => {
+    const source = [
+      'r"""',
+      'import fake_docstring',
+      '"""',
+      '',
+      'TEXT = """',
+      'import fake_no_paren',
+      'from .fake_no_paren import nope',
+      '"""',
+      '',
+      'CALL = dedent("""',
+      '    import fake_call',
+      '""")',
+      '',
+      'ESCAPED = """',
+      'keep going \\"\\"\\"',
+      'import fake_after_escaped',
+      '"""',
+      '',
+      'TRAILING_BS = """',
+      'import fake_trailing_bs',
+      '\\\\"""',
+      '',
+      'INLINE = dedent("""inline (""")',
+      '',
+      'from .real_mod import real_fn',
+      'import real_pkg',
+    ].join('\n');
+
+    expect(extractPythonImports(source)).toEqual([
+      { kind: 'from', dots: 1, module: 'real_mod', names: ['real_fn'] },
+      { kind: 'import', dots: 0, module: 'real_pkg', names: [] },
     ]);
   });
 });
