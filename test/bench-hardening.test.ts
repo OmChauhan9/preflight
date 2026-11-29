@@ -235,3 +235,91 @@ describe('[S1] bench does not overwrite results when the run is not trustworthy'
     expect(text).not.toContain('Written summary');
   });
 });
+
+describe('[F10] results.json keeps the model\'s likely_failures, not just their count', () => {
+  it('persists each case\'s likely_failures contents next to likelyFailureCount', async () => {
+    const casesDir = writeCases([makeCase('case-a'), makeCase('case-b', 'pass')]);
+    const outDir = createTempDir('preflight-bench-hardening-out-');
+
+    const report = await runBench(
+      { cwd: process.cwd(), casesDir, outDir, loadCaseContext },
+      makeClient(new Set()),
+      META,
+    );
+
+    expect(report.metrics.errors).toBe(0);
+    const results = JSON.parse(readFileSync(path.join(outDir, 'results.json'), 'utf8')) as {
+      cases: Array<{ id: string; likelyFailureCount: number; likelyFailures: unknown }>;
+    };
+    expect(results.cases).toHaveLength(2);
+    for (const item of results.cases) {
+      expect(item.likelyFailureCount).toBe(1);
+      expect(item.likelyFailures).toEqual(OK_OUTPUT.likely_failures);
+    }
+  });
+
+  it('records an empty list when the model predicted no failures', async () => {
+    const casesDir = writeCases([makeCase('case-a', 'pass')]);
+    const quiet: LlmClient = {
+      ...makeClient(new Set()),
+      chatCompletion: () =>
+        Promise.resolve(completion({ ...OK_OUTPUT, likely_failures: [], commands: [] })),
+    };
+
+    const report = await runBench(
+      { cwd: process.cwd(), casesDir, loadCaseContext },
+      quiet,
+      META,
+    );
+
+    expect(report.cases[0]?.likelyFailureCount).toBe(0);
+    expect(report.cases[0]?.likelyFailures).toEqual([]);
+  });
+
+  it('uses an empty list for a case that errored', async () => {
+    const casesDir = writeCases([makeCase('case-a')]);
+    const report = await runBench(
+      { cwd: process.cwd(), casesDir, loadCaseContext },
+      makeClient(new Set([0])),
+      META,
+    );
+    expect(report.cases[0]?.error).not.toBeNull();
+    expect(report.cases[0]?.likelyFailures).toEqual([]);
+  });
+
+  it('redacts secrets inside persisted likely_failures and keeps results.json valid JSON', async () => {
+    const casesDir = writeCases([makeCase('case-a')]);
+    const outDir = createTempDir('preflight-bench-hardening-out-');
+    const customSecret = 'opaque-model-echoed-secret-7777';
+    const leaky: LlmClient = {
+      ...makeClient(new Set()),
+      chatCompletion: () =>
+        Promise.resolve(
+          completion({
+            ...OK_OUTPUT,
+            likely_failures: [
+              {
+                category: 'test',
+                target: 'src/a.test.js',
+                reason: `request failed with Authorization: Bearer secret123 and key ${customSecret}`,
+              },
+            ],
+          }),
+        ),
+    };
+
+    await runBench(
+      { cwd: process.cwd(), casesDir, outDir, loadCaseContext, secrets: [customSecret] },
+      leaky,
+      META,
+    );
+
+    const raw = readFileSync(path.join(outDir, 'results.json'), 'utf8');
+    expect(raw).not.toContain('secret123');
+    expect(raw).not.toContain(customSecret);
+    const parsed = JSON.parse(raw) as {
+      cases: Array<{ likelyFailures: Array<{ reason: string }> }>;
+    };
+    expect(parsed.cases[0]?.likelyFailures[0]?.reason).toContain('[REDACTED]');
+  });
+});

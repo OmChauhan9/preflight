@@ -1,3 +1,4 @@
+import type { LikelyFailure } from '../think/types.js';
 import type { VerifyWorkflowCommand } from '../verify/index.js';
 
 export type BenchStatusFilter = 'fail' | 'pass' | 'all';
@@ -105,6 +106,7 @@ export interface BenchCaseResult {
   refusedCommands: BenchRefusedCommand[];
   affectedJobs: string[];
   likelyFailureCount: number;
+  likelyFailures: LikelyFailure[];
   thinkAttempts: number;
   wallTimeMs: number;
   thinkMs: number;
