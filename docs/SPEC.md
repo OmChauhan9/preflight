@@ -378,7 +378,7 @@ Preflight talks to all inference backends through a single `OpenAICompatibleClie
    - Git `pre-push` hook installer (`src/hooks/`): `preflight init --hook` (worktree/submodule-aware, custom hook protection with `--force`).
    - Benchmark evaluation runner (`src/bench/`): sequential `preflight bench` triage evaluation with `summary.md` and `results.json` export (`--out`), plus updated `skills/preflight/SKILL.md` and `docs/agent-setup.md`.
 4. **Phase 3 — Adversarial Hardening & Security Audit (Complete):**
-   - Hardened workflow allowlist against shell injection, path traversal (including URI/colon/drive/comma/multi-equals payloads), flag/target swaps, and `--exit-zero`, plus explicit `no_checks_run` verdict handling and secret redaction (299 Vitest tests across 12 test files at Phase 3 completion; expanded to **359 Vitest tests across 12 test files** after subsequent audit and bug-fix PRs).
+   - Hardened workflow allowlist against shell injection, path traversal (including URI/colon/drive/comma/multi-equals payloads), flag/target swaps, and `--exit-zero`, plus explicit `no_checks_run` verdict handling and secret redaction (299 Vitest tests across 12 test files at Phase 3 completion; expanded to **359 Vitest tests across 12 test files** after subsequent audit and bug-fix PRs, and **527 across 18 files** after the Phase 5 review-panel fixes).
 5. **Phase 4 — Story, README & Docs Polish (Complete):**
    - Authoritative v0.1.0 `README.md`, synced `docs/SPEC.md`, `docs/DECISIONS.md`, `docs/notes/agent-integrations.md`, `docs/agent-setup.md`, and `skills/preflight/SKILL.md` with zero stale scaffold text and exact code-verified flags/contracts.
 6. **Phase 5 — Final 3-Reviewer Audit Panel & Remediation (Complete on Phase 5 PR):**
