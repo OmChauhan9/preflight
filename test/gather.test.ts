@@ -647,6 +647,95 @@ describe('git diff collection & gatherContext', () => {
     ]);
   });
 
+  it('ignores ---/+++/rename to lines inside @@ hunk bodies and still parses subsequent diff --git blocks', () => {
+    const singleBlockDiff = [
+      'diff --git a/test/fixture.ts b/test/fixture.ts',
+      'index 1111111..2222222 100644',
+      '--- a/test/fixture.ts',
+      '+++ b/test/fixture.ts',
+      '@@ -1,4 +1,5 @@',
+      ' const sample = `',
+      '--- a/src/fake_old.ts',
+      '+++ /dev/null',
+      '+++ b/src/fake_new.ts',
+      'rename to src/fake_renamed.ts',
+      ' `;',
+    ].join('\n');
+
+    expect(parseChangedFilesFromDiff(singleBlockDiff)).toEqual(['test/fixture.ts']);
+
+    const multiBlockDiff = [
+      singleBlockDiff,
+      '@@ -20,1 +21,1 @@',
+      '-const oldVal = 1;',
+      '+++ b/src/fake_second_hunk.ts',
+      'diff --git a/src/real_next.ts b/src/real_next.ts',
+      'index 3333333..4444444 100644',
+      '--- a/src/real_next.ts',
+      '+++ b/src/real_next.ts',
+      '@@ -1 +1 @@',
+      '-export const a = 1;',
+      '+export const a = 2;',
+      'diff --git a/src/old_name.ts b/src/real_renamed.ts',
+      'similarity index 100%',
+      'rename from src/old_name.ts',
+      'rename to src/real_renamed.ts',
+      'diff --git a/src/real_deleted.ts b/src/real_deleted.ts',
+      'deleted file mode 100644',
+      '--- a/src/real_deleted.ts',
+      '+++ /dev/null',
+      '@@ -1 +0,0 @@',
+      '-export const gone = true;',
+    ].join('\n');
+
+    expect(parseChangedFilesFromDiff(multiBlockDiff)).toEqual([
+      'test/fixture.ts',
+      'src/real_next.ts',
+      'src/real_renamed.ts',
+      'src/real_deleted.ts',
+    ]);
+  });
+
+  it('parses raw headerless diffs while ignoring diff-like lines inside @@ hunk bodies', () => {
+    const rawSingleDiff = [
+      '--- a/src/raw_only.ts',
+      '+++ b/src/raw_only.ts',
+      '@@ -1,3 +1,4 @@',
+      ' const lines = [',
+      '--- a/src/fake_raw_old.ts',
+      '+++ /dev/null',
+      '+++ b/src/fake_raw_new.ts',
+      ' ];',
+    ].join('\n');
+
+    expect(parseChangedFilesFromDiff(rawSingleDiff)).toEqual(['src/raw_only.ts']);
+
+    const rawMultiDiff = [
+      '--- a/src/raw_first.ts',
+      '+++ b/src/raw_first.ts',
+      '@@ -1,2 +1,3 @@',
+      ' const a = 1;',
+      '--- a/src/fake_in_first.ts',
+      '+++ /dev/null',
+      '+++ b/src/fake_in_first_new.ts',
+      '--- a/src/raw_second.ts',
+      '+++ b/src/raw_second.ts',
+      '@@ -1 +1 @@',
+      '-export const b = 1;',
+      '+export const b = 2;',
+      '--- a/src/raw_deleted.ts',
+      '+++ /dev/null',
+      '@@ -1 +0,0 @@',
+      '-export const c = 3;',
+    ].join('\n');
+
+    expect(parseChangedFilesFromDiff(rawMultiDiff)).toEqual([
+      'src/raw_first.ts',
+      'src/raw_second.ts',
+      'src/raw_deleted.ts',
+    ]);
+  });
+
   it('gathers end-to-end context from a real temp git repository and rejects invalid --base', () => {
     const repoDir = createTempDir('preflight-real-git-');
 
