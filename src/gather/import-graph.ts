@@ -443,119 +443,125 @@ export interface PythonImportSpec {
   names: string[];
 }
 
-function stripPythonLineComment(line: string): string {
-  let inSingle = false;
-  let inDouble = false;
-
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (inSingle) {
-      if (ch === '\\') {
-        i += 1;
-      } else if (ch === "'") {
-        inSingle = false;
-      }
-      continue;
-    }
-    if (inDouble) {
-      if (ch === '\\') {
-        i += 1;
-      } else if (ch === '"') {
-        inDouble = false;
-      }
-      continue;
-    }
-    if (ch === "'") {
-      inSingle = true;
-    } else if (ch === '"') {
-      inDouble = true;
-    } else if (ch === '#') {
-      return line.slice(0, i);
-    }
-  }
-
-  return line;
-}
-
 function collectPythonLogicalLines(source: string): string[] {
-  const rawLines = source.replace(/\r\n?/g, '\n').split('\n');
+  const normalized = source.replace(/\r\n?/g, '\n');
   const logicalLines: string[] = [];
-  let inTripleQuote: '"""' | "'''" | null = null;
   let buffer = '';
+  let currentLine = '';
   let parenDepth = 0;
+  let bracketDepth = 0;
+  let braceDepth = 0;
+  let inLineComment = false;
+  let inSingleQuote: "'" | '"' | null = null;
+  let inTripleQuote: '"""' | "'''" | null = null;
 
-  for (const rawLine of rawLines) {
-    const trimmed = rawLine.trim();
+  const isBalanced = (): boolean =>
+    parenDepth === 0 && bracketDepth === 0 && braceDepth === 0;
 
-    if (inTripleQuote !== null) {
-      if (trimmed.includes(inTripleQuote)) {
-        inTripleQuote = null;
-      }
-      continue;
-    }
+  const finishPhysicalLine = (): void => {
+    const trimmed = currentLine.trim();
+    currentLine = '';
 
-    if (buffer.length === 0) {
-      if (trimmed.startsWith('"""') || trimmed.startsWith("'''")) {
-        const delim: '"""' | "'''" = trimmed.startsWith('"""') ? '"""' : "'''";
-        const afterOpening = trimmed.slice(3);
-        if (!afterOpening.includes(delim)) {
-          inTripleQuote = delim;
-        }
-        continue;
-      }
-    }
-
-    const withoutComment = stripPythonLineComment(rawLine).trim();
-    if (withoutComment.length === 0) {
-      if (buffer.length > 0 && parenDepth === 0) {
+    if (trimmed.length === 0) {
+      if (buffer.length > 0 && isBalanced()) {
         logicalLines.push(buffer);
         buffer = '';
       }
+      return;
+    }
+
+    const continuesLine = trimmed.endsWith('\\');
+    const piece = continuesLine ? trimmed.slice(0, -1).trimEnd() : trimmed;
+    if (piece.length > 0) {
+      buffer = buffer.length === 0 ? piece : `${buffer} ${piece}`;
+    }
+
+    if (!continuesLine && isBalanced()) {
+      if (buffer.length > 0) {
+        logicalLines.push(buffer);
+        buffer = '';
+      }
+    }
+  };
+
+  for (let i = 0; i < normalized.length; i += 1) {
+    const ch = normalized[i] ?? '';
+
+    if (inLineComment) {
+      if (ch === '\n') {
+        inLineComment = false;
+        finishPhysicalLine();
+      }
       continue;
     }
 
-    const continuesLine = withoutComment.endsWith('\\');
-    const piece = continuesLine ? withoutComment.slice(0, -1).trimEnd() : withoutComment;
-
-    let inSingle = false;
-    let inDouble = false;
-    for (let idx = 0; idx < piece.length; idx += 1) {
-      const ch = piece[idx];
-      if (inSingle) {
-        if (ch === '\\') {
-          idx += 1;
-        } else if (ch === "'") {
-          inSingle = false;
-        }
+    if (inTripleQuote !== null) {
+      if (ch === '\\') {
+        i += 1;
         continue;
       }
-      if (inDouble) {
-        if (ch === '\\') {
-          idx += 1;
-        } else if (ch === '"') {
-          inDouble = false;
-        }
+      if (normalized.startsWith(inTripleQuote, i)) {
+        inTripleQuote = null;
+        i += 2;
+      }
+      continue;
+    }
+
+    if (inSingleQuote !== null) {
+      if (ch === '\\') {
+        i += 1;
         continue;
       }
-      if (ch === "'") {
-        inSingle = true;
-      } else if (ch === '"') {
-        inDouble = true;
-      } else if (ch === '(') {
-        parenDepth += 1;
-      } else if (ch === ')') {
-        parenDepth = Math.max(0, parenDepth - 1);
+      if (ch === inSingleQuote) {
+        inSingleQuote = null;
+      } else if (ch === '\n') {
+        inSingleQuote = null;
+        finishPhysicalLine();
       }
+      continue;
     }
 
-    buffer = buffer.length === 0 ? piece : `${buffer} ${piece}`;
-
-    if (!continuesLine && parenDepth === 0) {
-      logicalLines.push(buffer);
-      buffer = '';
+    if (ch === '#') {
+      inLineComment = true;
+      continue;
     }
+
+    if (ch === '"' || ch === "'") {
+      const triple: '"""' | "'''" = ch === '"' ? '"""' : "'''";
+      if (normalized.startsWith(triple, i)) {
+        inTripleQuote = triple;
+        currentLine += '""';
+        i += 2;
+      } else {
+        inSingleQuote = ch;
+        currentLine += '""';
+      }
+      continue;
+    }
+
+    if (ch === '\n') {
+      finishPhysicalLine();
+      continue;
+    }
+
+    if (ch === '(') {
+      parenDepth += 1;
+    } else if (ch === ')') {
+      parenDepth = Math.max(0, parenDepth - 1);
+    } else if (ch === '[') {
+      bracketDepth += 1;
+    } else if (ch === ']') {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+    } else if (ch === '{') {
+      braceDepth += 1;
+    } else if (ch === '}') {
+      braceDepth = Math.max(0, braceDepth - 1);
+    }
+
+    currentLine += ch;
   }
 
+  finishPhysicalLine();
   if (buffer.length > 0) {
     logicalLines.push(buffer);
   }
