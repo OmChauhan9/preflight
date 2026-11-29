@@ -390,3 +390,126 @@ describe('[C5] multi-line plain run scalars fold like YAML', () => {
     ).toEqual(['npm run lint', 'npm test', 'npx vitest run']);
   });
 });
+
+describe('[N1] sibling step keys are not continuation lines of a plain run scalar', () => {
+  // Expected values below are what js-yaml produces for the same documents: a line is a
+  // continuation only when it is indented past the column of the `run` key itself.
+  function steps(stepLines: string[]) {
+    return parseWorkflowYaml(
+      '.github/workflows/ci.yml',
+      [
+        'on: push',
+        'jobs:',
+        '  web:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        ...stepLines,
+      ].join('\n'),
+    );
+  }
+
+  it('keeps `- run: x` followed by working-directory, name, or env sibling keys', () => {
+    expect(
+      steps([
+        '      - run: npm test',
+        '        working-directory: frontend',
+        '      - run: npm run lint',
+        '        name: Lint',
+        '      - run: npm run typecheck',
+        '        env:',
+        '          CI: true',
+        '        shell: bash',
+        '      - name: Build',
+        '        run: npm run build',
+        '        working-directory: frontend',
+      ]),
+    ).toEqual([
+      {
+        file: '.github/workflows/ci.yml',
+        job: 'web',
+        command: 'npm test',
+        workingDirectory: 'frontend',
+      },
+      {
+        file: '.github/workflows/ci.yml',
+        job: 'web',
+        stepName: 'Lint',
+        command: 'npm run lint',
+      },
+      { file: '.github/workflows/ci.yml', job: 'web', command: 'npm run typecheck' },
+      {
+        file: '.github/workflows/ci.yml',
+        job: 'web',
+        stepName: 'Build',
+        command: 'npm run build',
+        workingDirectory: 'frontend',
+      },
+    ]);
+  });
+
+  it('keeps `run:` as the last key of a step and as a middle key', () => {
+    expect(
+      steps([
+        '      - name: Test',
+        '        working-directory: frontend',
+        '        run: npm test',
+        '      - name: Lint',
+        '        run: npm run lint',
+        '        working-directory: lint-dir',
+        '        shell: bash',
+      ]),
+    ).toEqual([
+      {
+        file: '.github/workflows/ci.yml',
+        job: 'web',
+        stepName: 'Test',
+        command: 'npm test',
+        workingDirectory: 'frontend',
+      },
+      {
+        file: '.github/workflows/ci.yml',
+        job: 'web',
+        stepName: 'Lint',
+        command: 'npm run lint',
+        workingDirectory: 'lint-dir',
+      },
+    ]);
+  });
+
+  it('still folds a genuine continuation and then reads the sibling keys after it', () => {
+    // js-yaml: run = "npx eslint . --max-warnings 0", working-directory = "frontend"
+    expect(
+      steps([
+        '      - run: npx eslint .',
+        '          --max-warnings 0',
+        '        working-directory: frontend',
+        '      - name: Typecheck',
+        '        run: npx tsc',
+        '          --noEmit',
+        '        shell: bash',
+      ]),
+    ).toEqual([
+      {
+        file: '.github/workflows/ci.yml',
+        job: 'web',
+        command: 'npx eslint . --max-warnings 0',
+        workingDirectory: 'frontend',
+      },
+      {
+        file: '.github/workflows/ci.yml',
+        job: 'web',
+        stepName: 'Typecheck',
+        command: 'npx tsc --noEmit',
+      },
+    ]);
+  });
+
+  it('does not treat a line at the key column as a continuation', () => {
+    // js-yaml rejects this document (a bare word where a key is expected); the parser
+    // must at least not fold it into the command or drop the step.
+    const commands = steps(['      - run: npm test', '        --not-a-continuation']).map(
+      (c) => c.command,
+    );
+    expect(commands).toEqual(['npm test']);
+  });
+});

@@ -774,7 +774,10 @@ export function parseWorkflowYaml(file: string, content: string): WorkflowComman
         }
         return lineIndex + 1;
       }
-      const plain = readPlainScalar(lines, lineIndex + 1, blockParentIndent, kv.value);
+      // A plain scalar continues only on lines indented past the `run` key itself. The
+      // dash column (what block scalars use) would swallow sibling keys such as
+      // `working-directory:` that sit at the key column of a `- run:` step.
+      const plain = readPlainScalar(lines, lineIndex + 1, stepKeyIndent, kv.value);
       if (plain.text !== null && plain.text.length > 0) {
         currentStep.runBlocks.push(plain.text);
       }
