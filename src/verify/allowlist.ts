@@ -13,6 +13,7 @@ import type {
   TokenizeResult,
   VerifyWorkflowCommand,
 } from './types.js';
+import { neverRunLocallyReason } from './never-run.js';
 
 const UNQUOTED_FORBIDDEN_CHARS: ReadonlySet<string> = new Set([
   ';',
@@ -2886,6 +2887,11 @@ export function checkCommandAllowlist(
   const binary = candidateTokens[0];
   if (binary === undefined || binary.length === 0) {
     return { allowed: false, reason: 'Command is empty' };
+  }
+
+  const neverRunReason = neverRunLocallyReason(candidateTokens);
+  if (neverRunReason !== null) {
+    return { allowed: false, reason: neverRunReason };
   }
 
   if (ENV_ASSIGNMENT_RE.test(binary)) {

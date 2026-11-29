@@ -611,3 +611,84 @@ describe('[R1] vitest/jest positionals must look like test targets even without 
     expect(allowed('npm run lint -- src/env.ts', baselines, cwd)).toBe(true);
   });
 });
+
+describe('[D1] release, deploy and privileged commands are refused even when CI runs them', () => {
+  const REFUSED = [
+    'npm publish',
+    'npm publish --access public',
+    'pnpm publish -r --no-git-checks',
+    'yarn publish',
+    'bun publish',
+    'npm stage publish',
+    'yarn npm publish',
+    'npm --workspace pkg publish',
+    'npm dist-tag add pkg@1.0.0 latest',
+    'npm unpublish pkg@1.0.0',
+    'npm deprecate pkg@1 "old"',
+    'git push',
+    'git push origin main --tags',
+    'git tag v1.0.0',
+    'gh release create v1.0.0',
+    'gh pr merge 12 --squash',
+    'gh workflow run release.yml',
+    'docker push ghcr.io/o/r:latest',
+    'docker login ghcr.io',
+    'twine upload dist/x.whl',
+    'python -m twine upload dist/x.whl',
+    'uvx twine upload dist/x.whl',
+    'cargo publish',
+    'vsce publish',
+    'npx vsce publish',
+    'npx @vscode/vsce publish',
+    'ovsx publish',
+    'npx semantic-release',
+    'semantic-release',
+    'npx changeset publish',
+    'pnpm changeset publish',
+    'sudo apt-get install -y jq',
+    'sudo npm test',
+    'npm run release',
+    'npm run-script deploy',
+    'npm run release:minor',
+    'npm run deploy:prod',
+    'npm run publish',
+    'pnpm release',
+    'pnpm run deploy',
+    'yarn release',
+    'yarn deploy:staging',
+    'bun run publish',
+    'make release',
+    'poetry publish --build',
+    'uv publish',
+    'npx jsr publish',
+    'deno publish',
+    'npx pkg-pr-new publish',
+    'docker buildx build --push .',
+  ];
+
+  it.each(REFUSED)('refuses %s even when the CI workflow runs it verbatim', (command) => {
+    const decision = checkCommandAllowlist(command, [wf(command), wf('npm test')]);
+    expect(decision.allowed).toBe(false);
+    if (!decision.allowed) {
+      expect(decision.reason).toMatch(/never runs/i);
+    }
+  });
+
+  it.each([
+    'npm test',
+    'npm run lint',
+    'npm run build',
+    'pnpm test',
+    'npx vitest run',
+    'git diff --exit-code',
+    'npm run test:release-notes',
+    'npx vitest run test/release.test.ts',
+    'pytest tests/test_publish.py',
+    'npx changeset status',
+    'cargo test',
+    'docker build .',
+  ])('still allows %s', (command) => {
+    const cwd = createRepo(['test/release.test.ts', 'tests/test_publish.py']);
+    expect(allowed(command, [wf(command), wf('npx vitest run'), wf('pytest')], cwd)).toBe(true);
+  });
+});
