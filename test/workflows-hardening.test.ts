@@ -751,3 +751,98 @@ describe('[N7] << inside arithmetic is a shift, not a heredoc', () => {
     expect(checkCommandAllowlist('npm test', commands).allowed).toBe(true);
   });
 });
+
+describe('[Q1] a quote left open at the end of a line fails closed', () => {
+  it('drops the rest of the block after a double-quoted string that spans lines', () => {
+    expect(
+      splitShellCommands(
+        ['npm run lint', 'echo "first line', 'npm test', 'last line"', 'npm run typecheck'].join(
+          '\n',
+        ),
+      ),
+    ).toEqual(['npm run lint']);
+  });
+
+  it('drops the rest of the block after a single-quoted string that spans lines', () => {
+    expect(
+      splitShellCommands(
+        ['npm run lint', "echo 'first line", 'npm test', "last line'", 'npm run typecheck'].join(
+          '\n',
+        ),
+      ),
+    ).toEqual(['npm run lint']);
+  });
+
+  it('never turns text inside a multi-line quote into a command', () => {
+    const commands = splitShellCommands(
+      ['git commit -m "fix', 'npm test', 'rm -rf node_modules', '"', 'npm run lint'].join('\n'),
+    );
+    expect(commands).not.toContain('npm test');
+    expect(commands).not.toContain('rm -rf node_modules');
+    expect(commands).toEqual([]);
+  });
+
+  it('drops a quote that opens mid-line after an earlier balanced quote', () => {
+    expect(
+      splitShellCommands(['echo "a" \'b', 'npm test', "c'", 'npm run lint'].join('\n')),
+    ).toEqual([]);
+  });
+
+  it('treats an opening quote on the very last line the same way', () => {
+    expect(splitShellCommands(['npm run lint', 'echo "oops'].join('\n'))).toEqual(['npm run lint']);
+  });
+
+  it('still accepts balanced, nested, and escaped quotes', () => {
+    const lines = [
+      'echo "double" \'single\'',
+      'echo "it\'s"',
+      "echo 'say \"hi\"'",
+      'echo "esc \\" still open until here"',
+      'echo it\\\'s fine',
+      'echo "a $(echo "b") c"',
+      'npm test -- -t "name with spaces"',
+    ];
+    expect(splitShellCommands(lines.join('\n'))).toEqual(lines);
+  });
+
+  it('does not count quote characters in comments', () => {
+    expect(
+      splitShellCommands(
+        ["# don't", 'npm run lint # it\'s a "comment', 'npm test'].join('\n'),
+      ),
+    ).toEqual(['npm run lint # it\'s a "comment', 'npm test']);
+  });
+
+  it('does not count quote characters inside a heredoc body', () => {
+    expect(
+      splitShellCommands(['cat <<EOF', "don't \"", 'EOF', 'npm test'].join('\n')),
+    ).toEqual(['cat <<EOF', 'npm test']);
+  });
+
+  it('keeps a quote that is closed on a backslash-continued line', () => {
+    expect(splitShellCommands(['echo "a \\', 'b"', 'npm test'].join('\n'))).toEqual([
+      'echo "a b"',
+      'npm test',
+    ]);
+  });
+
+  it('end to end: a workflow whose run block quotes across lines yields only the safe prefix', () => {
+    const commands = parseWorkflowYaml('.github/workflows/ci.yml', [
+      'on: push',
+      'jobs:',
+      '  a:',
+      '    steps:',
+      '      - run: |',
+      '          npm run lint',
+      '          echo "release notes:',
+      '          npm test',
+      '          "',
+      '          npm run typecheck',
+      '      - run: npm run build',
+    ].join('\n'));
+    expect(commands.map((c) => c.command)).toEqual(['npm run lint', 'npm run build']);
+    expect(checkCommandAllowlist('npm test', commands).allowed).toBe(false);
+    expect(checkCommandAllowlist('npm run typecheck', commands).allowed).toBe(false);
+    expect(checkCommandAllowlist('npm run lint', commands).allowed).toBe(true);
+  });
+});

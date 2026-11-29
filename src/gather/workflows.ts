@@ -482,7 +482,9 @@ function readHeredocWord(
 
 /**
  * Finds the heredoc operators (`<<WORD`, `<<-WORD`) of one logical command line, in order.
- * Returns null when an operator is present but its delimiter cannot be determined.
+ * Returns null when an operator is present but its delimiter cannot be determined, or when
+ * the line ends inside an open single or double quote: the quoted text continues on the
+ * following lines, which are therefore not commands of their own.
  * Here-strings (`<<<`), quoted text, arithmetic (`$((1 << 4))`), and trailing comments are
  * not heredocs.
  */
@@ -571,6 +573,10 @@ function parseHeredocSpecs(command: string): HeredocSpec[] | null {
     i += 1;
   }
 
+  if (quote !== null) {
+    return null;
+  }
+
   return specs;
 }
 
@@ -583,6 +589,8 @@ export function splitShellCommands(rawScript: string): string[] {
 
   // A heredoc body is data, not commands. Its terminator must match exactly (a real
   // shell would otherwise keep reading the body), so any doubt drops the rest of the block.
+  // The same holds for a quote left open at the end of a line: a multi-line string is data
+  // too, and splitting it per line would turn its text into commands.
   const emit = (command: string): void => {
     const specs = parseHeredocSpecs(command);
     if (specs === null) {
