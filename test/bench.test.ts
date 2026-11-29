@@ -988,6 +988,58 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     expect(resultsDisk).toContain('[REDACTED]');
   });
 
+  it('writes valid parseable results.json when a case throws an error containing an Authorization header', async () => {
+    const casesDir = createTempDir('preflight-bench-auth-json-cases-');
+    const outDir = createTempDir('preflight-bench-auth-json-out-');
+
+    writeFileSync(
+      path.join(casesDir, '01.json'),
+      JSON.stringify(makeSampleFailCase({ id: 'case-auth-header-error' })),
+      'utf8',
+    );
+
+    const mockClient: LlmClient = {
+      provider: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-4o-mini',
+      chatCompletion(): Promise<ChatCompletionResult> {
+        return Promise.reject(
+          new Error('Upstream failed with Authorization: Bearer secret123'),
+        );
+      },
+    };
+
+    const report = await runBench(
+      {
+        cwd: REPO_ROOT,
+        casesDir,
+        outDir,
+      },
+      mockClient,
+      {
+        provider: 'openai',
+        model: 'gpt-4o-mini',
+        baseUrl: 'https://api.openai.com/v1',
+      },
+    );
+
+    expect(report.writtenFiles?.resultsPath).toBe(
+      path.join(outDir, 'results.json'),
+    );
+    const resultsDisk = readFileSync(
+      report.writtenFiles?.resultsPath ?? '',
+      'utf8',
+    );
+    expect(resultsDisk).not.toContain('secret123');
+
+    const parsed = JSON.parse(resultsDisk) as typeof report;
+    expect(parsed.cases).toHaveLength(1);
+    expect(parsed.cases[0]?.error).toBe(
+      'Upstream failed with Authorization: [REDACTED]',
+    );
+    expect(parsed.cases[0]?.error).not.toContain('secret123');
+  });
+
   it('captures ThinkValidationError cleanly after 2 attempts without aborting subsequent cases', async () => {
     const casesDir = createTempDir('preflight-bench-validation-');
     const fail1 = makeSampleFailCase({ id: 'case-invalid-json' });
