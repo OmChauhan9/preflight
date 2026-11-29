@@ -702,6 +702,18 @@ const TEST_NAME_FILTER_FLAGS: ReadonlySet<string> = new Set([
 
 const PYTEST_ONLY_PATTERN_VALUE_FLAGS: ReadonlySet<string> = new Set(['-m']);
 
+// Boolean flags that are not otherwise modelled. In a CI command such as
+// `vitest run --coverage test` the word after them is a positional, not their value, so
+// the baseline must not record it as a flag/value pair (that would stop the CI command
+// from ever being scoped to a file). Deliberately tiny: reinterpreting an unknown flag
+// this way would let a path-valued flag (--config, --workspace, ...) take any repo file.
+const KNOWN_BOOLEAN_BASELINE_FLAGS: ReadonlySet<string> = new Set([
+  '--coverage',
+  '--passWithNoTests',
+  '--forceExit',
+  '--detectOpenHandles',
+]);
+
 const SAFE_PATH_PATTERN_FLAGS: ReadonlySet<string> = new Set([
   '--testPathPattern',
   '--test-path-pattern',
@@ -2283,11 +2295,14 @@ function validateScopedArguments(
       }
       const next = baselineExtraArgs[i + 1];
       const isKnownBooleanOnly =
-        SAFE_STANDALONE_FLAGS.has(tok) &&
-        (!isSafeValueFlag(tok, signature) ||
-          next === undefined ||
-          next.startsWith('-') ||
-          validateFlagValue(tok, next, signature) !== null);
+        (SAFE_STANDALONE_FLAGS.has(tok) &&
+          (!isSafeValueFlag(tok, signature) ||
+            next === undefined ||
+            next.startsWith('-') ||
+            validateFlagValue(tok, next, signature) !== null)) ||
+        (KNOWN_BOOLEAN_BASELINE_FLAGS.has(tok) &&
+          next !== 'true' &&
+          next !== 'false');
       if (isKnownBooleanOnly) {
         baselineStandaloneFlags.set(
           scopedFlagKey(baselineDoubleDashDepth, tok),

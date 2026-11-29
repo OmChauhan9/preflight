@@ -215,6 +215,57 @@ describe('[C4] tsc / vue-tsc / typecheck scripts are exact-match only', () => {
   });
 });
 
+describe('[C8] a known boolean CI flag followed by a positional is not a flag/value pair', () => {
+  const FILES = ['test/cli.test.ts', 'test/a.test.ts', 'scripts/evil.ts', 'vitest.ci.config.ts'];
+
+  it('allows scoping `--coverage test` to a specific test file', () => {
+    const cwd = createRepo(FILES);
+    const workflows = [wf('npx vitest run --coverage test')];
+    expect(allowed('npx vitest run --coverage test', workflows, cwd)).toBe(true);
+    expect(allowed('npx vitest run --coverage test/cli.test.ts', workflows, cwd)).toBe(true);
+    expect(allowed('npx vitest run test/cli.test.ts --coverage', workflows, cwd)).toBe(true);
+    expect(
+      allowed('npx vitest run --coverage test/cli.test.ts test/a.test.ts', workflows, cwd),
+    ).toBe(true);
+  });
+
+  it('still requires the CI boolean flag to be kept', () => {
+    const cwd = createRepo(FILES);
+    const workflows = [wf('npx vitest run --coverage test')];
+    expect(allowed('npx vitest run test/cli.test.ts', workflows, cwd)).toBe(false);
+    expect(allowed('npx vitest run', workflows, cwd)).toBe(false);
+  });
+
+  it('does not let `--coverage` through when the CI command does not have it', () => {
+    const cwd = createRepo(FILES);
+    expect(allowed('npx vitest run --coverage test/cli.test.ts', [wf('npx vitest run test')], cwd)).toBe(
+      false,
+    );
+  });
+
+  it('does not treat an explicit true/false value as a positional', () => {
+    const cwd = createRepo(FILES);
+    const workflows = [wf('npx vitest run --coverage false')];
+    expect(allowed('npx vitest run --coverage test/cli.test.ts', workflows, cwd)).toBe(false);
+    expect(allowed('npx vitest run --coverage false', workflows, cwd)).toBe(true);
+  });
+
+  it('does not loosen path-valued flags: their value cannot be swapped for another repo file', () => {
+    const cwd = createRepo(FILES);
+    const configWorkflows = [wf('npx vitest run --config vitest.ci.config.ts')];
+    expect(allowed('npx vitest run --config vitest.ci.config.ts', configWorkflows, cwd)).toBe(true);
+    expect(allowed('npx vitest run --config scripts/evil.ts', configWorkflows, cwd)).toBe(false);
+
+    const workspaceWorkflows = [wf('npx vitest run --workspace vitest.workspace.ts')];
+    expect(allowed('npx vitest run --workspace scripts/evil.ts', workspaceWorkflows, cwd)).toBe(
+      false,
+    );
+    expect(allowed('npx vitest run --workspace test/cli.test.ts', workspaceWorkflows, cwd)).toBe(
+      false,
+    );
+  });
+});
+
 describe('[F5] test-name filter flags are refused unless the CI command has them', () => {
   const WORKFLOWS = [
     wf('npx vitest run'),
