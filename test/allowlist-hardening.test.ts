@@ -292,6 +292,53 @@ describe('[C8] a known boolean CI flag followed by a positional is not a flag/va
   });
 });
 
+describe('[N6] Jasmine-style spec layouts count as tests', () => {
+  const FILES = [
+    'spec/models/userSpec.js',
+    'spec/models/user_spec.rb',
+    'spec/support/helper.js',
+    'src/foo-spec.js',
+    'src/bar_spec.ts',
+    'src/widgetSpec.js',
+    'scripts/release.cjs',
+    'scripts/inspec.js',
+    'src/specification.js',
+    'myspec.js',
+  ];
+  const WORKFLOWS = [wf('npx jasmine'), wf('npx mocha'), wf('node --test'), wf('pytest')];
+
+  it.each([
+    'npx jasmine spec/models/userSpec.js',
+    'npx jasmine spec/models',
+    'npx jasmine spec',
+    'npx jasmine ./spec/support/helper.js',
+    'npx jasmine src/foo-spec.js',
+    'npx jasmine src/widgetSpec.js',
+    'npx mocha src/bar_spec.ts',
+    'npx mocha spec/models/userSpec.js',
+    'node --test src/foo-spec.js',
+    'pytest spec/models/user_spec.rb',
+  ])('allows %s', (candidate) => {
+    const cwd = createRepo(FILES);
+    expect(allowed(candidate, WORKFLOWS, cwd)).toBe(true);
+  });
+
+  it.each([
+    'npx jasmine scripts/release.cjs',
+    'npx jasmine scripts/inspec.js',
+    'npx jasmine src/specification.js',
+    'npx mocha myspec.js',
+  ])('still refuses %s', (candidate) => {
+    const cwd = createRepo(FILES);
+    expect(allowed(candidate, WORKFLOWS, cwd)).toBe(false);
+  });
+
+  it('treats a plain file named spec as a file, not a directory', () => {
+    const cwd = createRepo(['spec', 'scripts/release.cjs']);
+    expect(allowed('npx jasmine spec', WORKFLOWS, cwd)).toBe(false);
+  });
+});
+
 describe('[N2] --passWithNoTests CI commands only scope to test targets', () => {
   const FILES = ['src/env.ts', 'src/util.test.ts', 'tests/a.test.js', 'test/cli.test.ts'];
 

@@ -856,8 +856,10 @@ const TEST_FILE_NAME_PATTERNS: readonly RegExp[] = [
   /\.(?:test|spec)\.[^./]+$/i,
   /^test_.*\.py$/i,
   /_test\.py$/i,
+  /[_-]spec\.[^./]+$/i,
+  /[A-Za-z0-9]Spec\.[^./]+$/,
 ];
-const TEST_DIR_NAMES: ReadonlySet<string> = new Set(['test', 'tests', '__tests__']);
+const TEST_DIR_NAMES: ReadonlySet<string> = new Set(['test', 'tests', '__tests__', 'spec']);
 
 interface ParsedSignature {
   signature: string[];
@@ -2367,8 +2369,8 @@ function isExactArgsOnlySignature(signature: readonly string[]): boolean {
 
 /**
  * True when a scoped positional names a test file or a test directory: `*.test.*`,
- * `*.spec.*`, `test_*.py`, `*_test.py`, anything under `test/`, `tests/`, `__tests__/`, or
- * such a directory itself.
+ * `*.spec.*`, `*_spec.*`, `*-spec.*`, `*Spec.*`, `test_*.py`, `*_test.py`, anything under
+ * `test/`, `tests/`, `__tests__/`, `spec/`, or such a directory itself.
  */
 function looksLikeTestTarget(
   arg: string,
@@ -2606,7 +2608,7 @@ function validateScopedArguments(
     }
 
     if (requireTestTargets && !looksLikeTestTarget(arg, pathContext)) {
-      return `Positional "${arg}" does not look like a test file or directory (this test command either executes the files it is given or can select zero tests and still exit 0; allowed: *.test.*, *.spec.*, test_*.py, *_test.py, or paths under test/, tests/, __tests__/ unless verbatim in the CI workflow command)`;
+      return `Positional "${arg}" does not look like a test file or directory (this test command either executes the files it is given or can select zero tests and still exit 0; allowed: *.test.*, *.spec.*, *_spec.*, *-spec.*, *Spec.*, test_*.py, *_test.py, or paths under test/, tests/, __tests__/, spec/ unless verbatim in the CI workflow command)`;
     }
 
     if (pathContext !== null) {
