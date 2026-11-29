@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -25,6 +26,15 @@ function createTempDir(prefix = 'preflight-hook-test-'): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), prefix));
   createdTempDirs.push(dir);
   return dir;
+}
+
+function initGitRepo(prefix = 'preflight-git-repo-'): string {
+  const repoDir = createTempDir(prefix);
+  execFileSync('git', ['init'], {
+    cwd: repoDir,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return repoDir;
 }
 
 afterEach(() => {
@@ -271,6 +281,104 @@ describe('installPrePushHook', () => {
       status: 'installed',
     });
     expect(statSync(expectedHookPath).mode & 0o777).toBe(0o755);
+  });
+
+  it('targets a relative core.hooksPath directory instead of .git/hooks', () => {
+    const repoDir = initGitRepo();
+    execFileSync('git', ['config', 'core.hooksPath', '.githooks'], {
+      cwd: repoDir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const expectedHooksDir = path.join(repoDir, '.githooks');
+    const expectedHookPath = path.join(expectedHooksDir, 'pre-push');
+    const defaultHookPath = path.join(repoDir, '.git', 'hooks', 'pre-push');
+
+    expect(resolveGitHooksDir(repoDir)).toBe(expectedHooksDir);
+
+    const result = installPrePushHook(repoDir);
+
+    expect(result).toEqual({
+      hookPath: expectedHookPath,
+      status: 'installed',
+    });
+    expect(readFileSync(expectedHookPath, 'utf8')).toBe(
+      renderPrePushHookScript(),
+    );
+    expect(statSync(expectedHookPath).mode & 0o777).toBe(0o755);
+    expect(existsSync(defaultHookPath)).toBe(false);
+  });
+
+  it('targets an absolute core.hooksPath directory instead of .git/hooks', () => {
+    const repoDir = initGitRepo();
+    const customHooksDir = path.join(
+      createTempDir('preflight-custom-hooks-'),
+      'hooks',
+    );
+    execFileSync('git', ['config', 'core.hooksPath', customHooksDir], {
+      cwd: repoDir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const expectedHookPath = path.join(customHooksDir, 'pre-push');
+    const defaultHookPath = path.join(repoDir, '.git', 'hooks', 'pre-push');
+
+    expect(resolveGitHooksDir(repoDir)).toBe(customHooksDir);
+
+    const result = installPrePushHook(repoDir);
+
+    expect(result).toEqual({
+      hookPath: expectedHookPath,
+      status: 'installed',
+    });
+    expect(readFileSync(expectedHookPath, 'utf8')).toBe(
+      renderPrePushHookScript(),
+    );
+    expect(statSync(expectedHookPath).mode & 0o777).toBe(0o755);
+    expect(existsSync(defaultHookPath)).toBe(false);
+  });
+
+  it('refuses to overwrite an existing custom hook in core.hooksPath unless force is true', () => {
+    const repoDir = initGitRepo();
+    execFileSync('git', ['config', 'core.hooksPath', '.githooks'], {
+      cwd: repoDir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    const customHooksDir = path.join(repoDir, '.githooks');
+    mkdirSync(customHooksDir, { recursive: true });
+    const customHookPath = path.join(customHooksDir, 'pre-push');
+    const defaultHookPath = path.join(repoDir, '.git', 'hooks', 'pre-push');
+    const customHook = '#!/bin/sh\necho "custom githooks pre-push"\n';
+    writeFileSync(customHookPath, customHook, {
+      encoding: 'utf8',
+      mode: 0o755,
+    });
+
+    let caughtError: unknown;
+    try {
+      installPrePushHook(repoDir);
+    } catch (error) {
+      caughtError = error;
+    }
+
+    expect(caughtError).toBeInstanceOf(PrePushHookError);
+    expect((caughtError as PrePushHookError).code).toBe('EXISTING_CUSTOM_HOOK');
+    expect((caughtError as Error).message).toContain('--force');
+    expect(readFileSync(customHookPath, 'utf8')).toBe(customHook);
+    expect(existsSync(defaultHookPath)).toBe(false);
+
+    const forced = installPrePushHook(repoDir, { force: true });
+
+    expect(forced).toEqual({
+      hookPath: customHookPath,
+      status: 'updated',
+    });
+    expect(readFileSync(customHookPath, 'utf8')).toBe(
+      renderPrePushHookScript(),
+    );
+    expect(statSync(customHookPath).mode & 0o777).toBe(0o755);
+    expect(existsSync(defaultHookPath)).toBe(false);
   });
 
   it('throws a clear error for non-git directories and invalid .git pointer files', () => {
