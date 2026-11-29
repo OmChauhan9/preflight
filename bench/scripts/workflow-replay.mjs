@@ -18,9 +18,37 @@
 //   node bench/scripts/workflow-replay.mjs --verbose # per-case detail
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { loadBenchCases } from '../../dist/bench/loader.js';
-import { parseWorkflowYaml } from '../../dist/gather/workflows.js';
-import { checkCommandAllowlist } from '../../dist/verify/index.js';
+
+// Fail with one actionable line, not a stack trace, when `gh` cannot be used. `gh api
+// rate_limit` is free, read-only and not rate limited.
+function assertGhReady() {
+  try {
+    execFileSync('gh', ['api', 'rate_limit'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+  } catch (error) {
+    const stderr = String(error?.stderr ?? '').trim();
+    const missing = error?.code === 'ENOENT';
+    const unauthenticated =
+      error?.status === 4 || /gh auth login|HTTP 401|Bad credentials|not logged in/i.test(stderr);
+    if (missing || unauthenticated) {
+      console.error(
+        'workflow-replay: the GitHub CLI (`gh`) is missing or not authenticated; run `gh auth login` first.',
+      );
+    } else {
+      const firstLine = (stderr.split('\n')[0] ?? '') || String(error?.message ?? error);
+      console.error(`workflow-replay: \`gh api\` failed: ${firstLine}`);
+    }
+    process.exit(1);
+  }
+}
+
+assertGhReady();
+
+const { loadBenchCases } = await import('../../dist/bench/loader.js');
+const { parseWorkflowYaml } = await import('../../dist/gather/workflows.js');
+const { checkCommandAllowlist } = await import('../../dist/verify/index.js');
 
 const verbose = process.argv.includes('--verbose');
 
