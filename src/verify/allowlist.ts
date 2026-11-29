@@ -1,5 +1,6 @@
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import {
+  dirname,
   isAbsolute,
   posix as posixPath,
   relative,
@@ -2223,6 +2224,120 @@ function isFileExecutingTestRunnerSignature(signature: readonly string[]): boole
   return false;
 }
 
+// ---------------------------------------------------------------------------------
+// package.json awareness: `npm run build src/a.ts` appends `src/a.ts` to whatever the
+// script runs. If that is `tsc`, the file argument makes tsc ignore tsconfig.json.
+// ---------------------------------------------------------------------------------
+
+const MAX_PACKAGE_JSON_BYTES = 1024 * 1024;
+const MAX_SCRIPT_NESTING = 10;
+const TSC_IN_SCRIPT_RE = /(?:^|[\s;&|(/\\'"=:])(?:vue-)?tsc(?=$|[\s;&|)'"\\])/;
+const NESTED_SCRIPT_RE =
+  /\b(?:npm|pnpm|yarn|bun)(?:\s+-{1,2}[\w-]+)*\s+(?:(?:run|run-script)(?:\s+-{1,2}[\w-]+)*\s+)?([A-Za-z0-9:_.-]+)/g;
+
+type PackageScriptKind = 'tsc' | 'unknown' | 'clean';
+
+/** The package.json script a package-manager command invokes, when that is unambiguous. */
+function packageScriptName(tokens: readonly string[]): string | null {
+  const [first, second, third] = tokens;
+  if (first === 'npm') {
+    if (second === 'run' || second === 'run-script') {
+      return third !== undefined && !third.startsWith('-') ? third : null;
+    }
+    return second === 'test' || second === 't' || second === 'tst' ? 'test' : null;
+  }
+  if (first === 'pnpm' || first === 'yarn') {
+    if (second === 'run') {
+      return third !== undefined && !third.startsWith('-') ? third : null;
+    }
+    return second !== undefined && PACKAGE_MANAGER_SCOPEABLE_SCRIPTS.has(second)
+      ? second
+      : null;
+  }
+  if (first === 'bun' && second === 'run') {
+    return third !== undefined && !third.startsWith('-') ? third : null;
+  }
+  return null;
+}
+
+/**
+ * The `scripts` of the package.json npm would use from `startDir`: the nearest one,
+ * searching up to the repository root. Null when it is missing, too large, unparseable,
+ * or has no `scripts` object.
+ */
+function readNearestPackageScripts(
+  startDir: string,
+  repoRoot: string,
+): Record<string, unknown> | null {
+  let dir = startDir;
+  for (;;) {
+    const manifest = resolve(dir, 'package.json');
+    if (existsSync(manifest)) {
+      try {
+        if (statSync(manifest).size > MAX_PACKAGE_JSON_BYTES) {
+          return null;
+        }
+        const parsed: unknown = JSON.parse(readFileSync(manifest, 'utf8'));
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          return null;
+        }
+        const scripts = (parsed as { scripts?: unknown }).scripts;
+        if (typeof scripts !== 'object' || scripts === null || Array.isArray(scripts)) {
+          return null;
+        }
+        return scripts as Record<string, unknown>;
+      } catch {
+        return null;
+      }
+    }
+    const parent = dirname(dir);
+    if (dir === repoRoot || parent === dir || !isPathInsideDir(repoRoot, parent)) {
+      return null;
+    }
+    dir = parent;
+  }
+}
+
+function scriptInvokesTsc(
+  scripts: Record<string, unknown>,
+  name: string,
+  seen: Set<string>,
+  depth: number,
+): boolean {
+  if (depth > MAX_SCRIPT_NESTING) {
+    return true;
+  }
+  if (seen.has(name)) {
+    return false;
+  }
+  seen.add(name);
+
+  const body = scripts[name];
+  if (typeof body !== 'string') {
+    return false;
+  }
+  if (TSC_IN_SCRIPT_RE.test(body)) {
+    return true;
+  }
+  for (const match of body.matchAll(NESTED_SCRIPT_RE)) {
+    const nested = match[1];
+    if (nested !== undefined && scriptInvokesTsc(scripts, nested, seen, depth + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function classifyPackageScript(
+  scripts: Record<string, unknown> | null,
+  name: string,
+): PackageScriptKind {
+  if (scripts === null || typeof scripts[name] !== 'string') {
+    return 'unknown';
+  }
+  return scriptInvokesTsc(scripts, name, new Set<string>(), 0) ? 'tsc' : 'clean';
+}
+
 function isExactArgsOnlySignature(signature: readonly string[]): boolean {
   if (signature.some((token) => isTscToolToken(token))) {
     return true;
@@ -2275,6 +2390,7 @@ function validateScopedArguments(
   baselineExtraArgs: readonly string[],
   signature: readonly string[],
   pathContext: ScopedPathContext | null,
+  options: { forbidNewPositionals?: string } = {},
 ): string | null {
   const baselineStandaloneFlags = new Map<string, BaselineFlagEntry>();
   const baselineDangerousStandaloneFlags = new Map<string, BaselineFlagEntry>();
@@ -2463,6 +2579,10 @@ function validateScopedArguments(
     // or if it is a safe repo-relative path / test target (and exists within cwd when cwd exists).
     if (baselinePositionals.has(arg)) {
       continue;
+    }
+
+    if (options.forbidNewPositionals !== undefined) {
+      return options.forbidNewPositionals.replace('%ARG%', arg);
     }
 
     const pathError = validateSafeRepoRelativePath(arg);
@@ -2797,11 +2917,38 @@ export function checkCommandAllowlist(
       }
       continue;
     }
+    // Package scripts forward extra arguments to whatever they run. Read the script from
+    // package.json (only possible when the repository is on disk): a script that runs tsc
+    // must repeat the CI arguments exactly, and a script whose body cannot be read gets no
+    // new positionals at all.
+    let scriptKind: PackageScriptKind = 'clean';
+    const scriptName = packageScriptName(baseline.tokens);
+    if (scriptName !== null && baselinePathCheck.pathContext !== null) {
+      scriptKind = classifyPackageScript(
+        readNearestPackageScripts(
+          baselinePathCheck.pathContext.realEffectiveCwd,
+          baselinePathCheck.pathContext.realRepoRoot,
+        ),
+        scriptName,
+      );
+    }
+    if (scriptKind === 'tsc' && !arraysEqual(candidateExtraArgs, baselineExtraArgs)) {
+      if (firstValidationError === null) {
+        firstValidationError = `Package script "${scriptName ?? ''}" runs tsc, which ignores tsconfig.json when given file arguments; it must repeat the CI command's arguments exactly`;
+      }
+      continue;
+    }
+
     const validationError = validateScopedArguments(
       candidateExtraArgs,
       baselineExtraArgs,
       baseline.signature,
       baselinePathCheck.pathContext,
+      scriptKind === 'unknown'
+        ? {
+            forbidNewPositionals: `Cannot verify positional "%ARG%": the body of package script "${scriptName ?? ''}" could not be read from package.json (missing, unparseable, or not a script), and it may forward the argument to tsc or run it as code`,
+          }
+        : {},
     );
     if (validationError === null) {
       return buildAllowedDecision(candidateTokens, baseline, cwdContext);

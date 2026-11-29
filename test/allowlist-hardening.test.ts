@@ -6,15 +6,41 @@ import { checkCommandAllowlist, type VerifyWorkflowCommand } from '../src/verify
 
 const tempDirs: string[] = [];
 
+// Scripts every fixture repo gets unless it ships its own package.json. They are plain
+// test runners, so they never trigger the package.json-aware rules ([N3]).
+const DEFAULT_PACKAGE_JSON = JSON.stringify({
+  scripts: { test: 'node --test', 'test:unit': 'vitest run' },
+});
+
 function createRepo(files: string[]): string {
   const dir = mkdtempSync(join(tmpdir(), 'preflight-allowlist-hardening-'));
   tempDirs.push(dir);
-  for (const rel of files) {
+  const withPackage = files.includes('package.json')
+    ? files
+    : [...files, 'package.json'];
+  for (const rel of withPackage) {
     const full = join(dir, rel);
     mkdirSync(dirname(full), { recursive: true });
-    writeFileSync(full, '// fixture\n', 'utf8');
+    writeFileSync(full, rel === 'package.json' ? DEFAULT_PACKAGE_JSON : '// fixture\n', 'utf8');
   }
   return dir;
+}
+
+/** Repo whose package.json is `packageJson` (a string, written verbatim) or absent (null). */
+function createPackageRepo(
+  packageJson: string | null,
+  files: string[] = ['src/a.ts', 'tests/a.test.js'],
+): string {
+  const dir = createRepo(files);
+  rmSync(join(dir, 'package.json'), { force: true });
+  if (packageJson !== null) {
+    writeFileSync(join(dir, 'package.json'), packageJson, 'utf8');
+  }
+  return dir;
+}
+
+function scripts(map: Record<string, string>): string {
+  return JSON.stringify({ name: 'fixture', scripts: map });
 }
 
 afterEach(() => {
@@ -308,6 +334,91 @@ describe('[N2] --passWithNoTests CI commands only scope to test targets', () => 
     expect(
       allowed('npx vitest run --passWithNoTests src/env.ts', [wf('npx vitest run')], cwd),
     ).toBe(false);
+  });
+});
+
+describe('[N3] package scripts that run tsc are exact-match only', () => {
+  it.each([
+    ['tsc', 'tsc'],
+    ['tsc -p', 'tsc -p tsconfig.build.json'],
+    ['npx', 'npx tsc --noEmit'],
+    ['&& chain', 'rm -rf dist && tsc && vite build'],
+    ['; chain', 'echo start; tsc'],
+    ['bin path', './node_modules/.bin/tsc --build'],
+    ['env wrapper', 'cross-env NODE_ENV=production tsc'],
+    ['vue-tsc', 'vue-tsc --noEmit'],
+    ['quoted', 'node -e "1" && "tsc"'],
+  ])('refuses file positionals for a script whose body is %s', (_label, body) => {
+    const cwd = createPackageRepo(scripts({ build: body, lint: 'eslint .' }));
+    const baselines = [wf('npm run build'), wf('pnpm run build'), wf('yarn run build'), wf('bun run build')];
+    for (const candidate of [
+      'npm run build src/a.ts',
+      'npm run build -- src/a.ts',
+      'npm run-script build -- src/a.ts',
+      'pnpm run build src/a.ts',
+      'yarn run build src/a.ts',
+      'bun run build src/a.ts',
+    ]) {
+      expect(allowed(candidate, baselines, cwd), candidate).toBe(false);
+    }
+    // The unmodified CI command is still allowed.
+    expect(allowed('npm run build', baselines, cwd)).toBe(true);
+  });
+
+  it('follows scripts that call other scripts', () => {
+    const cwd = createPackageRepo(
+      scripts({ build: 'npm run compile && vite build', compile: 'yarn run emit', emit: 'tsc -p .' }),
+    );
+    expect(allowed('npm run build -- src/a.ts', [wf('npm run build')], cwd)).toBe(false);
+  });
+
+  it('does not recurse forever on cyclic scripts', () => {
+    const cwd = createPackageRepo(scripts({ a: 'npm run b', b: 'npm run a' }));
+    expect(allowed('npm run a -- src/a.ts', [wf('npm run a')], cwd)).toBe(true);
+  });
+
+  it('does not restrict scripts that do not run tsc', () => {
+    const cwd = createPackageRepo(
+      scripts({ lint: 'eslint .', build: 'vite build', 'tsc-alias': 'echo no', test: 'vitest run' }),
+    );
+    expect(allowed('npm run lint -- src/a.ts', [wf('npm run lint')], cwd)).toBe(true);
+    expect(allowed('npm run build -- src/a.ts', [wf('npm run build')], cwd)).toBe(true);
+    expect(allowed('npm test -- tests/a.test.js', [wf('npm test')], cwd)).toBe(true);
+  });
+
+  it.each([
+    ['no package.json', null],
+    ['invalid JSON', '{ "scripts": '],
+    ['JSON that is not an object', '[1, 2]'],
+    ['no scripts field', '{"name":"x"}'],
+    ['scripts that are not strings', '{"scripts":{"lint":["eslint","."]}}'],
+    ['script missing from package.json', JSON.stringify({ scripts: { other: 'x' } })],
+  ])('fails closed for positionals when the script body is unknown (%s)', (_label, pkg) => {
+    const cwd = createPackageRepo(pkg);
+    const baselines = [wf('npm run lint'), wf('npm test')];
+    expect(allowed('npm run lint -- src/a.ts', baselines, cwd)).toBe(false);
+    expect(allowed('npm test -- tests/a.test.js', baselines, cwd)).toBe(false);
+    // Exact CI commands never need package.json.
+    expect(allowed('npm run lint', baselines, cwd)).toBe(true);
+    expect(allowed('npm test', baselines, cwd)).toBe(true);
+  });
+
+  it('keeps today\'s behaviour when no cwd is supplied (static scoring has no repo to read)', () => {
+    expect(
+      checkCommandAllowlist('npm run lint -- src/a.ts', [wf('npm run lint')]).allowed,
+    ).toBe(true);
+  });
+
+  it('reads the nearest package.json, starting in the CI working directory', () => {
+    const cwd = createPackageRepo(scripts({ build: 'tsc' }), ['frontend/src/a.ts', 'frontend/package.json']);
+    writeFileSync(join(cwd, 'frontend', 'package.json'), scripts({ build: 'vite build' }), 'utf8');
+    const inFrontend: VerifyWorkflowCommand = { ...wf('npm run build'), workingDirectory: 'frontend' };
+    // frontend/package.json wins over the root one
+    expect(allowed('npm run build -- src/a.ts', [inFrontend], cwd)).toBe(true);
+
+    // without a package.json in frontend/, the root one applies
+    rmSync(join(cwd, 'frontend', 'package.json'));
+    expect(allowed('npm run build -- src/a.ts', [inFrontend], cwd)).toBe(false);
   });
 });
 
