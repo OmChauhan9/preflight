@@ -1,4 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   BenchClientMeta,
   BenchOptions,
@@ -7,6 +11,24 @@ import type {
 import { runCli, type CliIo } from '../src/cli.js';
 import type { OpenAICompatibleClientOptions } from '../src/clients/openai-compatible.js';
 import type { LlmClient } from '../src/clients/types.js';
+import { collectGitDiff, GatherGitError } from '../src/gather/index.js';
+
+const tempDirs: string[] = [];
+
+function createTempDir(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'preflight-cli-hardening-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir !== undefined) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
 
 function createCapturedIo(): { io: CliIo; stdout: string[]; stderr: string[] } {
   const stdout: string[] = [];
@@ -126,5 +148,61 @@ describe('[S6] bench --language is validated like --status', () => {
     const code = await runCli(['bench', '--help'], captured.io);
     expect(code).toBe(0);
     expect(captured.stdout.join('\n')).toContain('javascript, typescript, python');
+  });
+});
+
+describe('[S7] running outside a git repository says so', () => {
+  it('collectGitDiff reports "not a git repository" instead of a base-ref problem', () => {
+    const dir = createTempDir();
+    let error: unknown;
+    try {
+      collectGitDiff({ cwd: dir });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(GatherGitError);
+    const message = (error as Error).message;
+    expect(message).toMatch(/not a git repository/i);
+    expect(message).not.toMatch(/Could not detect a valid base ref/);
+  });
+
+  it('also covers an explicit --base ref', () => {
+    const dir = createTempDir();
+    let message = '';
+    try {
+      collectGitDiff({ cwd: dir, baseRef: 'main' });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/not a git repository/i);
+    expect(message).not.toMatch(/Invalid base ref/);
+  });
+
+  it('`preflight check` prints the clear message and exits 1', async () => {
+    const dir = createTempDir();
+    const captured = createCapturedIo();
+    const code = await runCli(['check'], captured.io, {
+      cwd: dir,
+      env: {},
+      createClient: (opts) => createFakeClient(opts),
+    });
+    expect(code).toBe(1);
+    expect(captured.stdout).toEqual([]);
+    const stderr = captured.stderr.join('\n');
+    expect(stderr).toMatch(/not a git repository/i);
+    expect(stderr).not.toMatch(/Could not detect a valid base ref/);
+  });
+
+  it('keeps the base-ref message for a real repository that has no commits yet', () => {
+    const dir = createTempDir();
+    execFileSync('git', ['init', '-q'], { cwd: dir, stdio: 'ignore' });
+    let message = '';
+    try {
+      collectGitDiff({ cwd: dir });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/Could not detect a valid base ref/);
+    expect(message).not.toMatch(/not a git repository/i);
   });
 });

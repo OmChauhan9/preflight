@@ -302,6 +302,21 @@ export function parseChangedFilesFromDiff(diff: string): string[] {
   return files;
 }
 
+function isNotGitRepositoryError(error: unknown): boolean {
+  const text = [
+    extractGitErrorMessage(error),
+    error instanceof Error ? error.message : '',
+  ].join('\n');
+  return /not a git repository/i.test(text);
+}
+
+function notGitRepositoryError(cwd: string, cause: unknown): GatherGitError {
+  return new GatherGitError(
+    `Not a git repository: "${cwd}". Run preflight from inside a git repository.`,
+    { cwd, cause },
+  );
+}
+
 export function resolveBaseRef(
   cwd: string,
   baseRef?: string,
@@ -324,6 +339,9 @@ export function resolveBaseRef(
       gitExec(verifyArgs, cwd);
       return trimmed;
     } catch (error: unknown) {
+      if (isNotGitRepositoryError(error)) {
+        throw notGitRepositoryError(cwd, error);
+      }
       const detail = extractGitErrorMessage(error);
       throw new GatherGitError(
         `Invalid base ref "${trimmed}": ref does not exist or is not a commit${detail ? ` (${detail})` : ''}`,
@@ -332,14 +350,22 @@ export function resolveBaseRef(
     }
   }
 
+  let notGitRepositoryCause: unknown;
   for (const candidate of DEFAULT_BASE_REF_CANDIDATES) {
     try {
       const candidateSpec = gitExec === execGit ? `${candidate}^{commit}` : candidate;
       gitExec(['rev-parse', '--verify', candidateSpec], cwd);
       return candidate;
-    } catch {
-      // Try next candidate ref
+    } catch (error: unknown) {
+      // Try next candidate ref, but remember if git said this is not a repository at all.
+      if (notGitRepositoryCause === undefined && isNotGitRepositoryError(error)) {
+        notGitRepositoryCause = error;
+      }
     }
+  }
+
+  if (notGitRepositoryCause !== undefined) {
+    throw notGitRepositoryError(cwd, notGitRepositoryCause);
   }
 
   throw new GatherGitError(
