@@ -124,7 +124,28 @@ npm run bench -- --provider gemini --delay 4200 --out /tmp/preflight-bench-real
 npm run bench -- --no-llm --out /tmp/preflight-bench-baseline
 ```
 
-`--no-llm` runs the trivial strategy (propose every workflow command the allowlist permits, flag every changed file as a likely failure) through the same scorer, and every model run also computes that baseline at the end for free and prints its row next to the model's in `summary.md`. `preflight bench` still refuses to write `--out` output when any case errors or no case matches.
+`--no-llm` runs the trivial strategy (propose the first 8 distinct workflow commands the allowlist permits, in workflow file order, and flag every changed file as a likely failure) through the same scorer; it needs no API key and rejects `--provider`, `--model`, `--think`, `--delay` and `--env-file`. Every model run also computes that baseline at the end, with no LLM calls, and prints its row next to the model's in the terminal report and `summary.md`. `preflight bench` still refuses to write `--out` output when any case errors or no case matches.
+
+**No model run in real-workflow mode has been committed yet.** The published results in [Published Live Results](#published-live-results) are the legacy-table run. The real-workflow no-LLM baseline is deterministic and needs no API key; reproduced with
+
+```bash
+node dist/cli.js bench --no-llm --out /tmp/preflight-docs-baseline
+```
+
+it printed:
+
+```text
+  Recall (caught / catchable) : 21 / 21 (100.0%) [missed 0/21]
+  Uncatchable by design       : 4 (excluded from the recall denominator)
+  Target Hit (diagnostic)     : 25 / 25 (100.0%)
+  False alarms (pass)         : 10 / 10 (100.0%)
+  Precision                   : 21 / 31 (67.7%)
+  Allowlist refusals          : 0
+  no_checks_run               : 0 / 35 (0.0%)
+  Errors                      : 0
+```
+
+The 4 uncatchable cases are `fail-18`, `fail-20`, `fail-22` and `fail-25` (`pydantic/pydantic-settings`), whose failing command `pre-commit run --show-diff-on-failure --color=always --all-files` is run by a workflow action, not a `run:` step. The baseline gets its recall by proposing nearly every allowed workflow command: its `summary.md` reports `allowed_commands_proposed` as `227 (6.5 per case)`.
 
 ### How the Real-Workflow Run Is Scored
 
@@ -133,7 +154,9 @@ npm run bench -- --no-llm --out /tmp/preflight-bench-baseline
 - **Recall:** `caught / catchable failing cases`.
 - **False alarm:** a passing PR on which the model reported at least one `likely_failures` entry (a claim-based flag; the commands it proposed play no part). **False-alarm rate** is `false alarms / passing cases`.
 - **Precision:** `caught / (caught + false alarms)`.
-- **Refusals:** proposed commands the allowlist refused. **`no_checks_run`:** cases where no proposed command was allowed. `summary.md` and `results.json` also list every case's allowed and refused commands.
+- **Command cap:** like `check`, at most 8 allowed commands per case are scored (`DEFAULT_MAX_COMMANDS`): the first ones proposed, after skipping duplicates.
+- **Refusals:** proposed commands the allowlist refused, plus allowed commands past the 8-command cap (refused with the verify stage's `Exceeded maximum commands per verify run (8)` reason). **`no_checks_run`:** cases where no proposed command was allowed. `summary.md` and `results.json` also list every case's allowed and refused commands.
+- **Legacy table mode** is scored the same way, but against the table's commands instead of the real workflows.
 
 ---
 
@@ -141,7 +164,7 @@ npm run bench -- --no-llm --out /tmp/preflight-bench-baseline
 
 The latest committed live triage benchmark run is archived in [`bench/results/summary.md`](./results/summary.md) and [`bench/results/results.json`](./results/results.json):
 
-- **Recorded Command:** `node dist/cli.js bench --provider gemini --delay 4200 --out bench/results` (Gemini Free Tier, `$0`)
+- **Recorded Command:** `node dist/cli.js bench --provider gemini --delay 4200 --out bench/results` (Gemini Free Tier, `$0`), run when the hand-written table was the only command source
 - **One-Command Reproduction (from a fresh clone):** the committed run used the legacy hand-written table, so reproducing it needs `--baseline table`; without that flag `preflight bench` now scores against the real workflows (see [How to Run the Benchmark](#how-to-run-the-benchmark)).
   ```bash
   # Local $0 Ollama (requires `ollama serve` + `ollama pull qwen2.5-coder:7b`)
@@ -166,7 +189,7 @@ The latest committed live triage benchmark run is archived in [`bench/results/su
 | **Allowlist Refusals** | **`3`** (`fail-08`, `fail-21`, `pass-03`) |
 | **Errors** | **`0`** |
 | **Latency & Throughput** | Median wall **`2,218.9 ms`** (`p95`: `4,344.1 ms`), median think `2,218.4 ms`, median **`93.7 tok/s`** |
-| **No-LLM baseline** (propose every baseline command, list every changed file) | `25/25` caught, `25/25` target hit, `10/10` false alarms |
+| **No-LLM baseline, legacy table** (propose every table command, list every changed file) | `25/25` caught, `25/25` target hit, `10/10` false alarms |
 
 Replayed against the repos' actual workflow files at each case's head SHA, the same predictions catch 11/25 with 44 refusals; the model saw the bench table in its prompt, so this replay is indicative, not a re-run.
 
