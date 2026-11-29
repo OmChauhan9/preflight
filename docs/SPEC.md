@@ -32,8 +32,8 @@ Preflight operates as a four-stage pipeline (`Gather → Think → Verify`, plus
 │    • Static import graph → test files transitively importing changes    │
 │    • Parsed .github/workflows/*.yml jobs & run commands                 │
 │    • Optional recent CI failure log excerpt (recent_ci_log)             │
-│    • Deterministic priority trimming to <= 20,000 estimated context     │
-│      tokens (chars / 4, ~20K prompt tokens)                             │
+│    • Deterministic priority trimming of gathered context body to        │
+│      <= 20,000 estimated tokens (chars / 4)                             │
 └───────────────────────────────────┬─────────────────────────────────────┘
                                     │
                                     ▼
@@ -43,7 +43,7 @@ Preflight operates as a four-stage pipeline (`Gather → Think → Verify`, plus
 │      model qwen2.5-coder:7b, $0 local-first, concurrency = 1)           │
 │    • Built-in presets: ollama, groq, gemini, openrouter,                │
 │      openai, cerebras, custom                                           │
-│    • Input: <= 20,000 est. context tokens (~20K) | max_completion: 1,500│
+│    • Context body: <= 20,000 est. tokens (+ prompt header) | out: 1,500 │
 │    • Reasoning: off by default (opt-in via --think)                     │
 │    • Plain-text JSON output contract:                                   │
 │      { likely_failures[], affected_jobs[], commands[], notes }          │
@@ -72,11 +72,11 @@ Preflight operates as a four-stage pipeline (`Gather → Think → Verify`, plus
 
 Deterministic, zero-LLM local context collection:
 
-1. **Git Diff & Changed Files:** Resolves `git merge-base` against the target base ref and runs `git diff` to collect changed file paths, change statuses, and unified diff hunks without leaking unrelated upstream commits on the base branch.
-2. **Import Graph & Affected Tests:** Parses local JS/TS (`import`/`require`) and Python (`import`/`from ... import`) dependencies to identify test files that directly or transitively import modified source modules, blocking symlinks that resolve outside the repository root.
-3. **Workflow Command Extraction:** Parses `.github/workflows/*.yml` (and `.yaml`) files to extract job names, working directories, matrix hints, and `run:` shell steps (e.g., `npm test`, `npx vitest run`, `npm run typecheck`, `npm run lint`, `pytest`, `ruff check`, `mypy`), dropping shell builtins such as `cd`.
+1. **Git Diff & Changed Files:** Resolves `git merge-base` against the target base ref and runs `git diff` to collect changed file paths, change statuses, and unified diff hunks without leaking unrelated upstream commits on the base branch (ignoring diff-like lines inside `@@` hunk bodies).
+2. **Import Graph & Affected Tests:** Parses local JS/TS (`import`/`require`) and Python (`import`/`from ... import`, skipping multiline triple-quoted strings and comments) dependencies to identify test files that directly or transitively import modified source modules, blocking symlinks that resolve outside the repository root.
+3. **Workflow Command Extraction:** Parses `.github/workflows/*.yml` (and `.yaml`) files to extract job names, step names, working directories, and POSIX-shell `run:` steps (e.g., `npm test`, `npx vitest run`, `npm run typecheck`, `npm run lint`, `pytest`, `ruff check`, `mypy`), skipping non-POSIX `shell:` steps (`python`, `pwsh`, `cmd`, etc.) and dropping shell builtins such as `cd`.
 4. **Optional Recent CI Log (`recent_ci_log`):** When provided via `--log`, attaches a bounded failure log excerpt immediately after `git diff`.
-5. **Context Budgeting:** Priority-trims gathered context to guarantee the prompt stays within **`<= 20,000` estimated context tokens** (`chars / 4`, `~20K` prompt tokens) using the 5-tier priority order (plus optional `recent_ci_log` right after `git diff`, with bounded space reserved for `recent_ci_log` and `ci_commands` when an oversized diff overflows):
+5. **Context Budgeting:** Priority-trims the gathered context body (`budgetedContext`) to stay within **`<= 20,000` estimated tokens** (`80,000` chars via `chars / 4`, before compact system/header prompt framing) using the 5-tier priority order (plus optional `recent_ci_log` right after `git diff`, with bounded space reserved for `recent_ci_log` and `ci_commands` when an oversized diff overflows):
    1. `(1) git diff` *(plus optional `recent_ci_log`)*
    2. `(2) CI commands`
    3. `(3) changed files' tests`
@@ -88,7 +88,7 @@ Deterministic, zero-LLM local context collection:
 
 A single inference call executed through `OpenAICompatibleClient` (`POST {baseUrl}/chat/completions`):
 
-- **Token Budget:** `<= 20,000` estimated context tokens (`chars / 4`, `~20K` prompt tokens); `max_completion_tokens` capped at **`~1,500`** so outputs remain concise and fit comfortably within local model context budgets and cloud free-tier rate limits.
+- **Token Budget:** `<= 20,000` estimated tokens for the gathered context body (`chars / 4`, plus compact system/header prompt framing and retry error feedback if attempt 2 runs); `max_completion_tokens` capped at **`~1,500`** so outputs remain concise and fit comfortably within local model context budgets and cloud free-tier rate limits.
 - **Reasoning Mode:** Off by default (and enabled explicitly via `--think`) so latency stays low and completions are not truncated by long chain-of-thought traces. When `--think` is enabled, requests include `reasoning_effort: "low"`, and `reasoning_format: "parsed"` is sent **only** on `groq` and `cerebras` (never to strict OpenAI, Google Gemini, Ollama, OpenRouter, or custom endpoints).
 - **Plain-Text JSON Contract:** Preflight does not depend on provider-specific tool calling (`tools`) or structured-output modes (`response_format: { type: "json_schema" }`), ensuring uniform behavior across local Ollama models and cloud endpoints. Instead, the system prompt specifies a strict plain-text JSON contract:
 
@@ -206,7 +206,7 @@ Preflight packages a cross-platform Agent Skill adhering to the open [Agent Skil
 
 For developers and agent workflows that want automatic enforcement on every `git push` without manual agent prompting:
 
-- `preflight init --hook` (`--hook` is required) installs an executable Preflight-managed `.git/hooks/pre-push` script (resolving standard `.git` directories as well as `gitdir:`/`commondir` pointers in linked git worktrees and submodules).
+- `preflight init --hook` (`--hook` is required) installs an executable Preflight-managed `pre-push` hook, honoring `git config core.hooksPath` when set (e.g., Husky/Lefthook) and otherwise falling back to `.git/hooks/pre-push` (resolving standard `.git` directories as well as `gitdir:`/`commondir` pointers in linked git worktrees and submodules).
 - Existing custom `pre-push` hooks are never overwritten unless `--force` is passed explicitly; re-running `preflight init --hook` on an already-managed hook is idempotent (`already_installed` / `updated`).
 - On `git push`, the hook invokes `preflight check` (falling back to a local `./node_modules/.bin/preflight` install) against the local working tree.
 - If all allowlisted checks exit with `0`, the push proceeds normally; if any executed check fails with a non-zero exit code, the push is aborted with a diagnostic report (and can be bypassed explicitly with `git push --no-verify` when needed).
@@ -353,9 +353,9 @@ Preflight talks to all inference backends through a single `OpenAICompatibleClie
 | :--- | :--- |
 | **Config Precedence & Env Isolation** | CLI flags (`--provider`, `--model`, `--env-file`) → generic env vars (`PREFLIGHT_PROVIDER`, `PREFLIGHT_MODEL`, `PREFLIGHT_BASE_URL`, `PREFLIGHT_API_KEY`) → provider-specific env vars (`OLLAMA_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `CEREBRAS_API_KEY`, used only with the preset's default base URL; overriding `PREFLIGHT_BASE_URL` requires explicit `PREFLIGHT_API_KEY`) → preset defaults (`ollama`, `qwen2.5-coder:7b`, `http://localhost:11434/v1`). Preflight auto-loads `~/.config/preflight/.env` when present (or an explicit `--env-file <path>`) and does not auto-load repo-local `.env` files. |
 | **Concurrency** | **Single-flight (`concurrency = 1`)** per process via an internal FIFO mutex queue so sequential or benchmark calls never flood local hardware or free-tier cloud rate limits. |
-| **Input Context Budget** | **`<= 20,000` estimated context tokens** (`chars / 4`, `~20K` prompt tokens) per call via deterministic priority trimming in 5-tier order (+ optional `recent_ci_log` after `git diff` when `--log` is provided): (1) `git diff` (+ optional `recent_ci_log`), (2) CI commands, (3) changed files' tests, (4) changed files, (5) neighbors — trimmed in reverse priority order. |
+| **Input Context Budget** | **`<= 20,000` estimated tokens** for the gathered context body (`budgetedContext`, `chars / 4`, before compact system/header prompt framing) via deterministic priority trimming in 5-tier order (+ optional `recent_ci_log` after `git diff` when `--log` is provided): (1) `git diff` (+ optional `recent_ci_log`), (2) CI commands, (3) changed files' tests, (4) changed files, (5) neighbors — trimmed in reverse priority order. |
 | **Output Token Cap** | **`max_completion_tokens: ~1,500`** (`<= 2,000`), preventing runaway completions and respecting providers that pre-charge `max_completion_tokens` against per-minute token quotas. |
-| **HTTP 429 / 503 Retry Handling** | Retry transient HTTP `429` (rate limit) and `503` (service unavailable) responses: honor `Retry-After` response header (delta-seconds or HTTP-date / ISO-8601) when present; otherwise bounded exponential backoff with equal jitter (up to 3 retries by default). |
+| **HTTP 429 / 503 Retry Handling** | Retry transient HTTP `429` (rate limit) and `503` (service unavailable) responses: honor `Retry-After` response header (delta-seconds or HTTP-date / ISO-8601) up to `60s` (bounded by remaining request timeout) when present; otherwise bounded exponential backoff with equal jitter capped at `10s` (up to 3 retries by default). |
 | **Secret Redaction & Subprocess Isolation** | API keys are stripped from child CI subprocess environments and redacted (`[REDACTED]`) across error messages, stack traces, terminal reports, `--json`, and `--out` benchmark artifacts. |
 | **Structured Outputs / Tool Calling** | Do **not** depend on provider-specific `tools` or `response_format: json_schema`. Use plain-text JSON prompts + local schema validation + at most 1 retry. |
 | **Timing & Telemetry** | Always record client-side `wallTimeMs` (`performance.now()`) plus `usage` (`prompt_tokens`, `completion_tokens`, `total_tokens`), and capture optional provider `time_info` (`queue_time`, `prompt_time`, `completion_time`, `total_time`) when present in the JSON response. |
@@ -377,7 +377,7 @@ Preflight talks to all inference backends through a single `OpenAICompatibleClie
    - Git `pre-push` hook installer (`src/hooks/`): `preflight init --hook` (worktree/submodule-aware, custom hook protection with `--force`).
    - Benchmark evaluation runner (`src/bench/`): sequential `preflight bench` triage evaluation with `summary.md` and `results.json` export (`--out`), plus updated `skills/preflight/SKILL.md` and `docs/agent-setup.md`.
 4. **Phase 3 — Adversarial Hardening & Security Audit (Complete):**
-   - Hardened workflow allowlist against shell injection, path traversal (including URI/colon/drive/comma/multi-equals payloads), flag/target swaps, and `--exit-zero`, plus fail-closed `no_checks_run` handling and secret redaction (299 Vitest tests across 12 test files at Phase 3 completion, expanded further in Phase 5).
+   - Hardened workflow allowlist against shell injection, path traversal (including URI/colon/drive/comma/multi-equals payloads), flag/target swaps, and `--exit-zero`, plus explicit `no_checks_run` verdict handling and secret redaction (299 Vitest tests across 12 test files at Phase 3 completion; expanded to **359 Vitest tests across 12 test files** after subsequent audit and bug-fix PRs).
 5. **Phase 4 — Story, README & Docs Polish (Complete):**
    - Authoritative v0.1.0 `README.md`, synced `docs/SPEC.md`, `docs/DECISIONS.md`, `docs/notes/agent-integrations.md`, `docs/agent-setup.md`, and `skills/preflight/SKILL.md` with zero stale scaffold text and exact code-verified flags/contracts.
 6. **Phase 5 — Final 3-Reviewer Audit Panel & Remediation (Complete on Phase 5 PR):**

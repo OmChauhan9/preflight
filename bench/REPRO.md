@@ -2,6 +2,9 @@
 
 This document records the two end-to-end local failing-command reproductions performed on **November 20, 2026** during Phase 0 groundwork (per [ADR-006](../docs/DECISIONS.md#adr-006-benchmark-dataset-design-reproduction--honesty-rules)). Both anchor cases check out the exact failing `head_sha` of a real public GitHub pull request, install dependencies locally, execute a scoped check derived from the repository's CI workflow, and reproduce the exact CI failure and exit code in under one second of test execution.
 
+- **Host Machine:** Apple M3 Pro (11-core CPU, `arm64`), 18 GiB unified memory, macOS (`darwin` `arm64`)
+- **Recorded Local Runtimes:** Node.js `v26.13.0` (`expressjs/express#7531`), Python `3.14.7` / `pytest 9.2.0` via `uv` (`pallets/werkzeug#3269`)
+
 ---
 
 ## Summary

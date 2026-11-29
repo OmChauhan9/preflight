@@ -59,6 +59,8 @@ All four Preflight commands are ready to use out of the box:
   preflight bench --out bench/results
   preflight bench --provider gemini --delay 4200 --out bench/results
   preflight bench --status fail --language typescript --limit 5 --json
+  # Or one-command build + bench from a fresh clone:
+  npm run bench -- --provider gemini --delay 4200 --out bench/results
   ```
 
 ### Provider Configuration ($0 Local Default + Cloud Presets)
@@ -231,7 +233,7 @@ Install the opt-in local git hook in any repository:
 preflight init --hook
 ```
 
-This writes an executable `.git/hooks/pre-push` script that runs `preflight check` before every push and aborts on a non-zero exit code.
+This writes an executable `pre-push` hook (honoring `git config core.hooksPath` when configured, otherwise `.git/hooks/pre-push`, including linked worktrees and submodules) that runs `preflight check` before every push and aborts on a non-zero exit code.
 
 - Use `preflight init --hook --force` if you explicitly want to replace an existing custom `pre-push` hook.
 - Bypass the hook anytime on a single push with `git push --no-verify`.
