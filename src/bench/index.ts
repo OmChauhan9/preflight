@@ -24,6 +24,7 @@ export {
   buildNoLlmBaselineOutput,
   percentile,
   scoreBenchCase,
+  selectExecutedCommands,
   type AggregateBenchMetricsOptions,
   type CatchabilityAssessment,
 } from './scorer.js';

@@ -3,7 +3,9 @@ import { DEFAULT_MAX_INPUT_TOKENS } from '../gather/budget.js';
 import type { ThinkOutput } from '../think/index.js';
 import {
   checkCommandAllowlist,
+  DEFAULT_MAX_COMMANDS,
   extractCommandSignature,
+  maxCommandsExceededReason,
   tokenizeCommand,
   type VerifyWorkflowCommand,
 } from '../verify/index.js';
@@ -556,13 +558,58 @@ export function assessCatchability(
 }
 
 /**
- * The trivial no-LLM strategy: propose every distinct workflow command that the real allowlist
- * permits, verbatim, and flag every changed file as a likely failure. It is the bar a model has
- * to beat: it needs no API key and is scored by the same {@link scoreBenchCase} in the same
- * mode. Workflow commands the allowlist refuses even verbatim (shell expansion, `&&`, ...) are
- * not proposed, so the baseline never pads its refusal count; it also runs ALL allowed CI
- * commands, uncapped by the verify stage's per-run command limit, so its recall is an upper
- * bound for "just run the CI".
+ * Splits proposed commands the way `runVerify` would treat them: duplicates (same text, or
+ * the same binary, arguments and directory) are skipped, allowlist refusals are refused, and
+ * allowed commands beyond {@link DEFAULT_MAX_COMMANDS} are refused with the verify stage's
+ * cap reason. `allowed` is exactly what `check` would execute, in proposal order.
+ */
+export function selectExecutedCommands(
+  commands: readonly string[],
+  workflowCommands: readonly VerifyWorkflowCommand[],
+): { allowed: string[]; refused: BenchRefusedCommand[] } {
+  const allowed: string[] = [];
+  const refused: BenchRefusedCommand[] = [];
+  const seenCommands = new Set<string>();
+  const seenExecutions = new Set<string>();
+  for (const command of commands) {
+    const normalized = command.trim();
+    if (seenCommands.has(normalized)) {
+      continue;
+    }
+    seenCommands.add(normalized);
+
+    const decision = checkCommandAllowlist(command, workflowCommands);
+    if (!decision.allowed) {
+      refused.push({ command, reason: decision.reason });
+      continue;
+    }
+    const executionKey = JSON.stringify([
+      decision.workingDirectory ?? '',
+      decision.binary,
+      ...decision.args,
+    ]);
+    if (seenExecutions.has(executionKey)) {
+      continue;
+    }
+    seenExecutions.add(executionKey);
+
+    if (allowed.length >= DEFAULT_MAX_COMMANDS) {
+      refused.push({ command, reason: maxCommandsExceededReason(DEFAULT_MAX_COMMANDS) });
+      continue;
+    }
+    allowed.push(command);
+  }
+  return { allowed, refused };
+}
+
+/**
+ * The trivial no-LLM strategy: propose the distinct workflow commands that the real allowlist
+ * permits, verbatim and in workflow file order, and flag every changed file as a likely
+ * failure. It is the bar a model has to beat: it needs no API key and is scored by the same
+ * {@link scoreBenchCase} in the same mode. Workflow commands the allowlist refuses even
+ * verbatim (shell expansion, `&&`, ...) are not proposed, so the baseline never pads its
+ * refusal count. Like `check`, it runs at most {@link DEFAULT_MAX_COMMANDS} commands: the
+ * first ones in file order.
  */
 export function buildNoLlmBaselineOutput(
   benchCase: BenchCase,
@@ -595,8 +642,8 @@ export function buildNoLlmBaselineOutput(
       reason: 'changed file',
     })),
     affected_jobs: jobs,
-    commands,
-    notes: 'no-LLM baseline: every workflow command, every changed file',
+    commands: selectExecutedCommands(commands, workflowCommands).allowed,
+    notes: `no-LLM baseline: first ${DEFAULT_MAX_COMMANDS} allowed workflow commands, every changed file`,
   };
 }
 
@@ -610,17 +657,10 @@ export function scoreBenchCase(
   workflowCommands: readonly VerifyWorkflowCommand[],
 ): BenchCaseScore {
   const predictedCommands = [...thinkOutput.commands];
-  const allowedCommands: string[] = [];
-  const refusedCommands: BenchRefusedCommand[] = [];
-
-  for (const command of predictedCommands) {
-    const decision = checkCommandAllowlist(command, workflowCommands);
-    if (decision.allowed) {
-      allowedCommands.push(command);
-    } else {
-      refusedCommands.push({ command, reason: decision.reason });
-    }
-  }
+  const { allowed: allowedCommands, refused: refusedCommands } = selectExecutedCommands(
+    predictedCommands,
+    workflowCommands,
+  );
 
   if (benchCase.status === 'pass') {
     // False alarm (unchanged, claim-based): the model flagged at least one likely failure on a

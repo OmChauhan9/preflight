@@ -1,5 +1,6 @@
 import { redactSecrets } from '../clients/http.js';
 import { sanitizeBaseUrl } from '../telemetry/index.js';
+import { DEFAULT_MAX_COMMANDS } from '../verify/index.js';
 import type {
   BenchCaseResult,
   BenchCommandSource,
@@ -78,7 +79,11 @@ function honestyNote(report: BenchReport): string {
   return [
     '> **Honesty Note (`mode: triage`, `commandSource: workflows`):** These metrics measure static Stage 2 (`Think`) triage and Stage 3 (`Verify`) allowlist validation against each repo\'s REAL `.github/workflows/*.yml` fetched at the case\'s `head_sha`, parsed with Preflight\'s own workflow parser and checked with the real allowlist. As in `preflight check`, the model is shown those real workflow commands plus the changed file paths; it sees no diff hunks, no logs and no ground-truth labels, and no command is executed. This is distinct from full local repository checkout and subprocess execution (see `bench/REPRO.md`).',
     '>',
-    '> `Caught` requires proposing a command that the real allowlist permits AND that equals (or is a legal scoping of) the case\'s `failing_command`. Failing cases whose `failing_command` is not a workflow `run:` step (for example, it is run by a workflow action such as `pre-commit/action`) cannot be caught by any allowlisted command: they are **uncatchable by design**, listed separately below and excluded from the recall denominator. A **false alarm** is a passing PR on which the model reported at least one `likely_failures` entry (a claim-based flag, independent of the commands it proposed). `Target Hit` is a diagnostic. The no-LLM baseline (propose every allowlisted workflow command, flag every changed file) is scored by the identical scorer so the model can be compared against the trivial strategy.',
+    '> `Caught` requires proposing a command that the real allowlist permits AND that equals (or is a legal scoping of) the case\'s `failing_command`. Failing cases whose `failing_command` is not a workflow `run:` step (for example, it is run by a workflow action such as `pre-commit/action`) cannot be caught by any allowlisted command: they are **uncatchable by design**, listed separately below and excluded from the recall denominator. A **false alarm** is a passing PR on which the model reported at least one `likely_failures` entry (a claim-based flag, independent of the commands it proposed). `Target Hit` is a diagnostic. Like `check`, at most ' +
+      String(DEFAULT_MAX_COMMANDS) +
+      ' allowed commands per case are scored (the first ones proposed; later ones count as refused). The no-LLM baseline (propose the first ' +
+      String(DEFAULT_MAX_COMMANDS) +
+      ' allowlisted workflow commands in file order, flag every changed file) is scored by the identical scorer so the model can be compared against the trivial strategy.',
   ].join('\n');
 }
 
@@ -139,7 +144,7 @@ export function renderBenchSummaryMarkdown(
   const scoredCases = metrics.totalCases - metrics.errors;
 
   const strategyLabel = isBaselineRun
-    ? '`no-llm-baseline` (no model: propose every allowlisted workflow command, flag every changed file)'
+    ? `\`no-llm-baseline\` (no model: propose the first ${DEFAULT_MAX_COMMANDS} allowlisted workflow commands, flag every changed file)`
     : '`llm` (the model proposes commands)';
 
   const lines: string[] = [
@@ -192,7 +197,9 @@ export function renderBenchSummaryMarkdown(
         ? '## Model vs No-LLM Baseline'
         : '## No-LLM Baseline',
       '',
-      'Same cases, command source, allowlist and scorer for every row. The baseline proposes every workflow command the allowlist permits, verbatim, and flags every changed file as a likely failure; it needs no API key and is not capped by the verify stage\'s per-run command limit. `Allowed cmds / case` is a cost proxy: a strategy that proposes more allowed commands runs more of the CI.',
+      'Same cases, command source, allowlist and scorer for every row. The baseline proposes the first ' +
+        String(DEFAULT_MAX_COMMANDS) +
+        ' workflow commands the allowlist permits, verbatim and in workflow file order (the verify stage\'s per-run command limit, which also caps the model\'s commands), and flags every changed file as a likely failure; it needs no API key. `Allowed cmds / case` is a cost proxy: a strategy that proposes more allowed commands runs more of the CI.',
       '',
       '| Row | Recall (caught / catchable) | False alarms (passing) | Precision | Refusals | no_checks_run | Allowed cmds / case |',
       '| :--- | :---: | :---: | :---: | :---: | :---: | :---: |',
@@ -276,7 +283,7 @@ export function formatBenchReport(
   const scoredCases = metrics.totalCases - metrics.errors;
 
   const providerHeader = isBaselineRun
-    ? 'none (no-LLM baseline: every workflow command, every changed file)'
+    ? `none (no-LLM baseline: first ${DEFAULT_MAX_COMMANDS} allowed workflow commands, every changed file)`
     : safeBaseUrl.length > 0
       ? `${safeProvider} / ${safeModel} (${safeBaseUrl})`
       : `${safeProvider} / ${safeModel}`;

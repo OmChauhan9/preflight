@@ -600,6 +600,10 @@ describe('runBaselineBench (--no-llm)', () => {
     expect(summary).toContain('`no-llm-baseline`');
     expect(summary).toMatch(/\| no-LLM baseline \|/);
     expect(summary).not.toMatch(/\| model \(/);
+    // [B1] the baseline is capped like check, and the report says so.
+    expect(summary).not.toMatch(/not capped|every workflow command/i);
+    expect(summary).toContain('first 8');
+    expect(formatBenchReport(report)).toContain('first 8');
     expect(summary).toContain('n/a');
     expect(existsSync(path.join(outDir, 'results.json'))).toBe(true);
   });

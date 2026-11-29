@@ -249,8 +249,9 @@ function buildErroredResult(
 }
 
 /**
- * Scores the trivial no-LLM strategy (propose every workflow command, list every changed
- * file) through the same scorer and context as the model run. Free and deterministic.
+ * Scores the trivial no-LLM strategy (propose the first allowed workflow commands, up to the
+ * verify cap, and list every changed file) through the same scorer and context as the model
+ * run. Free and deterministic.
  */
 async function scoreNoLlmBaseline(
   cases: readonly BenchCase[],
@@ -508,8 +509,9 @@ export async function runBench(
 }
 
 /**
- * Runs ONLY the trivial no-LLM strategy (propose every workflow command, list every changed
- * file) through the same context, scorer and metrics as {@link runBench}. Needs no API key and
+ * Runs ONLY the trivial no-LLM strategy (propose the first allowed workflow commands, up to the
+ * verify cap, and list every changed file) through the same context, scorer and metrics as
+ * {@link runBench}. Needs no API key and
  * makes no LLM call; real-workflow mode still needs an authenticated `gh` (or a warm cache).
  * Its numbers are the bar a model has to beat.
  */

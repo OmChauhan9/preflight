@@ -9,7 +9,7 @@ import {
 } from '../src/bench/index.js';
 import { parseWorkflowYaml } from '../src/gather/workflows.js';
 import type { ThinkOutput } from '../src/think/index.js';
-import type { VerifyWorkflowCommand } from '../src/verify/index.js';
+import { DEFAULT_MAX_COMMANDS, type VerifyWorkflowCommand } from '../src/verify/index.js';
 
 const EXPRESS_CI_YAML = [
   'name: ci',
@@ -456,5 +456,60 @@ describe('aggregateBenchMetrics precision metrics', () => {
     expect(without.medianThinkMs).toBeNull();
     expect(without.medianTokPerSec).toBeNull();
     expect(without.caught).toBe(1);
+  });
+});
+
+describe('[B1] bench scores only the commands check would execute', () => {
+  // Ten distinct allowed commands, the failing one last, in one workflow file.
+  const MANY = Array.from({ length: 9 }, (_, i) => `npm run lint${i}`);
+  const manyWorkflows: VerifyWorkflowCommand[] = [
+    ...MANY.map((command) => ({ file: '.github/workflows/ci.yml', job: 'lint', command })),
+    { file: '.github/workflows/ci.yml', job: 'test', command: 'npm run test-ci' },
+  ];
+
+  it('uses the verify stage cap', () => {
+    expect(DEFAULT_MAX_COMMANDS).toBe(8);
+  });
+
+  it('caps model predictions at the first DEFAULT_MAX_COMMANDS allowed commands, in proposal order', () => {
+    const failing = makeFailCase();
+    const score = scoreBenchCase(
+      failing,
+      think({ commands: [...MANY, 'npm run test-ci'] }),
+      manyWorkflows,
+    );
+    expect(score.allowedCommands).toEqual(MANY.slice(0, DEFAULT_MAX_COMMANDS));
+    // check would refuse the rest with the verify stage's cap reason, so bench does too.
+    expect(score.refusedCommands.map((item) => item.command)).toEqual([
+      ...MANY.slice(DEFAULT_MAX_COMMANDS),
+      'npm run test-ci',
+    ]);
+    expect(score.refusedCommands[0]?.reason).toMatch(/maximum commands per verify run \(8\)/);
+    expect(score.caught).toBe(false);
+  });
+
+  it('does not count allowlist refusals or duplicates against the cap, like runVerify', () => {
+    const failing = makeFailCase();
+    const score = scoreBenchCase(
+      failing,
+      think({
+        commands: ['rm -rf /', 'npm run lint0', 'npm run lint0', ...MANY.slice(1, 7), 'npm run test-ci'],
+      }),
+      manyWorkflows,
+    );
+    expect(score.allowedCommands).toEqual([...MANY.slice(0, 7), 'npm run test-ci']);
+    expect(score.refusedCommands.map((item) => item.command)).toEqual(['rm -rf /']);
+    expect(score.caught).toBe(true);
+  });
+
+  it('caps the no-LLM baseline at the first DEFAULT_MAX_COMMANDS allowed workflow commands, in file order', () => {
+    const failing = makeFailCase();
+    const output = buildNoLlmBaselineOutput(failing, manyWorkflows);
+    expect(output.commands).toEqual(MANY.slice(0, DEFAULT_MAX_COMMANDS));
+    const score = scoreBenchCase(failing, output, manyWorkflows);
+    expect(score.refusedCommands).toEqual([]);
+    expect(score.caught).toBe(false);
+    // Still catchable: an allowed command could match, the baseline just never got to it.
+    expect(score.catchable).toBe(true);
   });
 });

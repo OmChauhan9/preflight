@@ -1,6 +1,14 @@
 export const DEFAULT_TIMEOUT_MS = 60_000;
 export const DEFAULT_MAX_OUTPUT_BYTES = 32_768;
+/**
+ * The most commands one verify run executes; later allowed commands are refused. `bench`
+ * applies the same cap so it scores only what `check` would actually run.
+ */
 export const DEFAULT_MAX_COMMANDS = 8;
+
+export function maxCommandsExceededReason(maxCommands: number): string {
+  return `Exceeded maximum commands per verify run (${maxCommands})`;
+}
 
 export interface CheckAllowlistOptions {
   cwd?: string;

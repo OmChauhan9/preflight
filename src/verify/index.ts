@@ -8,6 +8,7 @@ import {
   DEFAULT_MAX_COMMANDS,
   DEFAULT_MAX_OUTPUT_BYTES,
   DEFAULT_TIMEOUT_MS,
+  maxCommandsExceededReason,
   type CommandCheckResult,
   type RefusedCommand,
   type VerifyOptions,
@@ -21,6 +22,7 @@ export {
   DEFAULT_MAX_COMMANDS,
   DEFAULT_MAX_OUTPUT_BYTES,
   DEFAULT_TIMEOUT_MS,
+  maxCommandsExceededReason,
   type AllowlistDecision,
   type CheckAllowlistOptions,
   type CommandCheckResult,
@@ -187,7 +189,7 @@ export async function runVerify(
     seenExecutions.add(executionKey);
 
     if (executedCount >= maxCommands) {
-      const reason = `Exceeded maximum commands per verify run (${maxCommands})`;
+      const reason = maxCommandsExceededReason(maxCommands);
       refusedCommands.push({ command, reason });
       results.push({
         command,
