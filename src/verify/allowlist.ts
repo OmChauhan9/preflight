@@ -798,6 +798,38 @@ const SAFE_ENUM_VALUE_FLAGS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
   ],
 ]);
 
+// Runners that execute (import/require) every file path they are given, so a scoped
+// positional must look like a test: `node --test scripts/release.cjs` or
+// `pytest scripts/build.py` would otherwise run an arbitrary repo script.
+// Filter-style runners (vitest, jest) only match positionals against discovered tests.
+const FILE_EXECUTING_TEST_RUNNER_TOOLS: ReadonlySet<string> = new Set([
+  'pytest',
+  'py.test',
+  'unittest',
+  'doctest',
+  'nose2',
+  'nosetests',
+  'mocha',
+  'tape',
+  'tap',
+  'ava',
+  'uvu',
+  'jasmine',
+]);
+const PACKAGE_MANAGERS_WITH_TEST_SCRIPTS: ReadonlySet<string> = new Set([
+  'npm',
+  'pnpm',
+  'yarn',
+  'bun',
+]);
+const TEST_SCRIPT_NAME_RE = /^test(?:[:._-].*)?$/i;
+const TEST_FILE_NAME_PATTERNS: readonly RegExp[] = [
+  /\.(?:test|spec)\.[^./]+$/i,
+  /^test_.*\.py$/i,
+  /_test\.py$/i,
+];
+const TEST_DIR_NAMES: ReadonlySet<string> = new Set(['test', 'tests', '__tests__']);
+
 interface ParsedSignature {
   signature: string[];
   consumed: number;
@@ -2116,6 +2148,70 @@ function formatRequiredFlagPositionNote(
   return '';
 }
 
+function isFileExecutingTestRunnerSignature(signature: readonly string[]): boolean {
+  for (let i = 0; i < signature.length; i += 1) {
+    const token = signature[i];
+    if (token === undefined) {
+      continue;
+    }
+    const base = posixPath.basename(token.replace(/\\/g, '/'));
+    if (FILE_EXECUTING_TEST_RUNNER_TOOLS.has(base)) {
+      return true;
+    }
+    const previous = signature[i - 1];
+    if (token === '--test' && previous !== undefined && isNodeBinary(previous)) {
+      return true;
+    }
+  }
+
+  const first = signature[0];
+  if (first === undefined) {
+    return false;
+  }
+  if (posixPath.basename(first.replace(/\\/g, '/')) === 'deno' && signature[1] === 'test') {
+    return true;
+  }
+  if (PACKAGE_MANAGERS_WITH_TEST_SCRIPTS.has(first)) {
+    return signature.slice(1).some((token) => TEST_SCRIPT_NAME_RE.test(token));
+  }
+  return false;
+}
+
+/**
+ * True when a scoped positional names a test file or a test directory: `*.test.*`,
+ * `*.spec.*`, `test_*.py`, `*_test.py`, anything under `test/`, `tests/`, `__tests__/`, or
+ * such a directory itself.
+ */
+function looksLikeTestTarget(
+  arg: string,
+  pathContext: ScopedPathContext | null,
+): boolean {
+  const target = stripScopedTargetSuffixes(arg).replace(/^(?:\.\/)+/, '');
+  const segments = target.split('/').filter((seg) => seg.length > 0 && seg !== '.');
+  const base = segments[segments.length - 1];
+  if (base === undefined) {
+    return false;
+  }
+
+  if (TEST_FILE_NAME_PATTERNS.some((pattern) => pattern.test(base))) {
+    return true;
+  }
+  if (segments.slice(0, -1).some((seg) => TEST_DIR_NAMES.has(seg))) {
+    return true;
+  }
+  if (TEST_DIR_NAMES.has(base)) {
+    if (pathContext === null) {
+      return true;
+    }
+    try {
+      return statSync(resolve(pathContext.effectiveCwd, target)).isDirectory();
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 function validateScopedArguments(
   candidateExtraArgs: readonly string[],
   baselineExtraArgs: readonly string[],
@@ -2195,6 +2291,7 @@ function validateScopedArguments(
   }
 
   const maxAllowedDoubleDashCount = Math.max(baselineDoubleDashDepth, 1);
+  const requireTestTargets = isFileExecutingTestRunnerSignature(signature);
 
   const seenStandaloneFlags = new Set<string>();
   const seenEqFlags = new Set<string>();
@@ -2300,6 +2397,10 @@ function validateScopedArguments(
     const pathError = validateSafeRepoRelativePath(arg);
     if (pathError !== null) {
       return pathError;
+    }
+
+    if (requireTestTargets && !looksLikeTestTarget(arg, pathContext)) {
+      return `Positional "${arg}" does not look like a test file or directory (this test runner executes the files it is given; allowed: *.test.*, *.spec.*, test_*.py, *_test.py, or paths under test/, tests/, __tests__/ unless verbatim in the CI workflow command)`;
     }
 
     if (pathContext !== null) {
