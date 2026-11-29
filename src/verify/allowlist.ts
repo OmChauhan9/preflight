@@ -710,6 +710,7 @@ const PYTEST_ONLY_PATTERN_VALUE_FLAGS: ReadonlySet<string> = new Set(['-m']);
 const KNOWN_BOOLEAN_BASELINE_FLAGS: ReadonlySet<string> = new Set([
   '--coverage',
   '--passWithNoTests',
+  '--pass-with-no-tests',
   '--forceExit',
   '--detectOpenHandles',
 ]);
@@ -843,6 +844,12 @@ const PACKAGE_MANAGERS_WITH_TEST_SCRIPTS: ReadonlySet<string> = new Set([
 // signatures may only repeat the CI arguments exactly.
 const TYPECHECK_SCRIPT_NAME_RE =
   /(?:^|[:_.-])(?:type-?check|check-?types?|types|tsc|vue-tsc)(?:$|[:_.-])/i;
+// With these flags in the CI command a run that selects no test at all still exits 0, so
+// narrowing it to a path that is not a test would be reported as "these checks passed".
+const PASS_WITH_NO_TESTS_FLAGS: ReadonlySet<string> = new Set([
+  '--passWithNoTests',
+  '--pass-with-no-tests',
+]);
 const TEST_SCRIPT_NAME_RE = /^test(?:[:._-].*)?$/i;
 const TEST_FILE_NAME_PATTERNS: readonly RegExp[] = [
   /\.(?:test|spec)\.[^./]+$/i,
@@ -2345,7 +2352,11 @@ function validateScopedArguments(
   }
 
   const maxAllowedDoubleDashCount = Math.max(baselineDoubleDashDepth, 1);
-  const requireTestTargets = isFileExecutingTestRunnerSignature(signature);
+  const requireTestTargets =
+    isFileExecutingTestRunnerSignature(signature) ||
+    baselineExtraArgs.some((arg) =>
+      PASS_WITH_NO_TESTS_FLAGS.has(arg.split('=')[0] ?? arg),
+    );
 
   const seenStandaloneFlags = new Set<string>();
   const seenEqFlags = new Set<string>();
@@ -2460,7 +2471,7 @@ function validateScopedArguments(
     }
 
     if (requireTestTargets && !looksLikeTestTarget(arg, pathContext)) {
-      return `Positional "${arg}" does not look like a test file or directory (this test runner executes the files it is given; allowed: *.test.*, *.spec.*, test_*.py, *_test.py, or paths under test/, tests/, __tests__/ unless verbatim in the CI workflow command)`;
+      return `Positional "${arg}" does not look like a test file or directory (this test command either executes the files it is given or can select zero tests and still exit 0; allowed: *.test.*, *.spec.*, test_*.py, *_test.py, or paths under test/, tests/, __tests__/ unless verbatim in the CI workflow command)`;
     }
 
     if (pathContext !== null) {

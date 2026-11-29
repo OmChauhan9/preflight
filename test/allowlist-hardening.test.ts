@@ -266,6 +266,51 @@ describe('[C8] a known boolean CI flag followed by a positional is not a flag/va
   });
 });
 
+describe('[N2] --passWithNoTests CI commands only scope to test targets', () => {
+  const FILES = ['src/env.ts', 'src/util.test.ts', 'tests/a.test.js', 'test/cli.test.ts'];
+
+  it.each([
+    ['npx vitest run --passWithNoTests', 'npx vitest run --passWithNoTests'],
+    ['npx jest --passWithNoTests', 'npx jest --passWithNoTests'],
+    ['npx vitest run --pass-with-no-tests', 'npx vitest run --pass-with-no-tests'],
+    ['npx jest --pass-with-no-tests', 'npx jest --pass-with-no-tests'],
+    ['npx vitest run --passWithNoTests test', 'npx vitest run --passWithNoTests'],
+  ])('refuses a source-file positional against CI "%s"', (ci, base) => {
+    const cwd = createRepo(FILES);
+    const candidate = `${base} src/env.ts`;
+    const decision = checkCommandAllowlist(candidate, [wf(ci)], { cwd });
+    expect(decision.allowed).toBe(false);
+    if (!decision.allowed) {
+      expect(decision.reason).toMatch(/test/i);
+    }
+  });
+
+  it.each([
+    ['npx vitest run --passWithNoTests', 'npx vitest run --passWithNoTests src/util.test.ts'],
+    ['npx vitest run --passWithNoTests', 'npx vitest run --passWithNoTests tests/a.test.js'],
+    ['npx vitest run --passWithNoTests', 'npx vitest run --passWithNoTests test'],
+    ['npx jest --passWithNoTests', 'npx jest --passWithNoTests test/cli.test.ts'],
+    ['npx jest --pass-with-no-tests', 'npx jest --pass-with-no-tests tests/a.test.js'],
+    ['npx vitest run --passWithNoTests test', 'npx vitest run --passWithNoTests test/cli.test.ts'],
+  ])('still allows test targets against CI "%s": %s', (ci, candidate) => {
+    const cwd = createRepo(FILES);
+    expect(allowed(candidate, [wf(ci)], cwd)).toBe(true);
+  });
+
+  it('does not restrict vitest/jest when the CI command lacks --passWithNoTests', () => {
+    const cwd = createRepo(FILES);
+    expect(allowed('npx vitest run src/env.ts', [wf('npx vitest run')], cwd)).toBe(true);
+    expect(allowed('npx jest src/env.ts', [wf('npx jest')], cwd)).toBe(true);
+  });
+
+  it('does not let a candidate add --passWithNoTests itself', () => {
+    const cwd = createRepo(FILES);
+    expect(
+      allowed('npx vitest run --passWithNoTests src/env.ts', [wf('npx vitest run')], cwd),
+    ).toBe(false);
+  });
+});
+
 describe('[F5] test-name filter flags are refused unless the CI command has them', () => {
   const WORKFLOWS = [
     wf('npx vitest run'),
