@@ -614,6 +614,57 @@ describe('OpenAICompatibleClient', () => {
     expect(httpErr.message).toContain('[REDACTED]');
   });
 
+  it('preserves valid JSON and surrounding delimiters when redacting Authorization headers', () => {
+    const prettyJson = JSON.stringify(
+      { error: 'Upstream failed with Authorization: Bearer secret123' },
+      null,
+      2,
+    );
+    const redactedPretty = redactSecrets(prettyJson);
+    expect(redactedPretty).not.toContain('secret123');
+    const parsedPretty = JSON.parse(redactedPretty) as { error: string };
+    expect(parsedPretty.error).toBe(
+      'Upstream failed with Authorization: [REDACTED]',
+    );
+
+    // Compact JSON object (closing double-quote and `}` delimiter)
+    const compactJson = '{"msg":"Authorization: Bearer tok"}';
+    const redactedCompact = redactSecrets(compactJson);
+    expect(redactedCompact).not.toContain('tok');
+    const parsedCompact = JSON.parse(redactedCompact) as { msg: string };
+    expect(parsedCompact.msg).toBe('Authorization: [REDACTED]');
+
+    // Escaped double-quotes inside a JSON string
+    const escapedJson = JSON.stringify({
+      error: 'Header "Authorization: Bearer secret123"',
+    });
+    const redactedEscaped = redactSecrets(escapedJson);
+    expect(redactedEscaped).not.toContain('secret123');
+    const parsedEscaped = JSON.parse(redactedEscaped) as { error: string };
+    expect(parsedEscaped.error).toBe('Header "Authorization: [REDACTED]"');
+
+    // Single-quoted string delimiter
+    const singleQuoted = "failed: 'Authorization: Bearer tok'";
+    expect(redactSecrets(singleQuoted)).toBe(
+      "failed: 'Authorization: [REDACTED]'",
+    );
+
+    // Closing `}` delimiter without quotes
+    const braced = '{Authorization: Bearer tok}';
+    expect(redactSecrets(braced)).toBe('{Authorization: [REDACTED]}');
+
+    // Closing `]` delimiters
+    expect(redactSecrets('[Authorization: Bearer tok]')).toBe(
+      '[Authorization: [REDACTED]]',
+    );
+    expect(redactSecrets('Authorization: Bearer tok]')).toBe(
+      'Authorization: [REDACTED]]',
+    );
+
+    // Idempotent when applied twice (e.g., per-field + serialized JSON)
+    expect(redactSecrets(redactedPretty)).toBe(redactedPretty);
+  });
+
   it('supports custom endpoints with or without an API key', async () => {
     const mock = createMockFetch(() =>
       createJsonResponse({
