@@ -1730,7 +1730,6 @@ function parseCdTarget(
     target.length === 0 ||
     target === '-' ||
     target.startsWith('-') ||
-    hasPathTraversal(target) ||
     isAbsoluteOrHomePath(target) ||
     URL_SCHEME_RE.test(target) ||
     target.includes('\\')
@@ -1738,6 +1737,8 @@ function parseCdTarget(
     return { ok: false };
   }
 
+  // `..` segments are allowed here: combineRelativeWorkingDirectory normalises the result
+  // and refuses it when it would leave the repository.
   return { ok: true, dir: target };
 }
 
@@ -1746,7 +1747,6 @@ function combineRelativeWorkingDirectory(
   nextDir: string,
 ): string | null {
   if (
-    hasPathTraversal(nextDir) ||
     isAbsoluteOrHomePath(nextDir) ||
     URL_SCHEME_RE.test(nextDir) ||
     nextDir.includes('\\')

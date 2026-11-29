@@ -513,3 +513,104 @@ describe('[N1] sibling step keys are not continuation lines of a plain run scala
     expect(commands).toEqual(['npm test']);
   });
 });
+
+describe('[N4] cd .. that stays inside the repository is followed', () => {
+  function cwdsOf(runLines: string[], defaultDir?: string): Array<[string, string | undefined]> {
+    const header = [
+      'on: push',
+      'jobs:',
+      '  test:',
+      '    runs-on: ubuntu-latest',
+      ...(defaultDir === undefined
+        ? []
+        : ['    defaults:', '      run:', `        working-directory: ${defaultDir}`]),
+      '    steps:',
+      '      - run: |',
+      ...runLines.map((line) => `          ${line}`),
+    ];
+    return parseWorkflowYaml('.github/workflows/ci.yml', header.join('\n')).map((c) => [
+      c.command,
+      c.workingDirectory,
+    ]);
+  }
+
+  it('returns to the repository root after `cd frontend` ... `cd ..`', () => {
+    expect(
+      cwdsOf(['cd frontend', 'npm ci', 'cd ..', 'npm run lint']),
+    ).toEqual([
+      ['cd frontend', undefined],
+      ['npm ci', 'frontend'],
+      ['cd ..', 'frontend'],
+      ['npm run lint', undefined],
+    ]);
+  });
+
+  it('normalises multi-segment and mixed targets', () => {
+    expect(cwdsOf(['cd a/b', 'cd ../c', 'npm test'])[2]).toEqual(['npm test', 'a/c']);
+    expect(cwdsOf(['cd frontend/..', 'npm test'])[1]).toEqual(['npm test', undefined]);
+    expect(cwdsOf(['cd a/b/../c', 'npm test'])[1]).toEqual(['npm test', 'a/c']);
+    expect(cwdsOf(['cd a/./b', 'npm test'])[1]).toEqual(['npm test', 'a/b']);
+  });
+
+  it('climbs out of an inherited working-directory only as far as the repository root', () => {
+    expect(cwdsOf(['cd ..', 'npm test'], 'apps/web')[1]).toEqual(['npm test', 'apps']);
+    expect(cwdsOf(['cd ../..', 'npm test'], 'apps/web')[1]).toEqual(['npm test', undefined]);
+    expect(cwdsOf(['cd ../../..', 'npm test'], 'apps/web').map((c) => c[0])).toEqual([
+      'cd ../../..',
+    ]);
+  });
+
+  it.each([
+    ['at the root', 'cd ..'],
+    ['by one level too many', 'cd frontend/../..'],
+    ['through a middle segment', 'cd a/../../x'],
+    ['after chained cds', 'cd a && cd ../..'],
+    ['via a leading ..', 'cd ../outside'],
+  ])('still drops the rest of the block when cd escapes the repository (%s)', (_label, cdLine) => {
+    const commands = cwdsOf(['npm run first', cdLine, 'npm test']).map((c) => c[0]);
+    expect(commands).toContain('npm run first');
+    expect(commands).not.toContain('npm test');
+  });
+
+  it('keeps refusing other unsafe targets', () => {
+    for (const cdLine of ['cd /etc', 'cd ~', 'cd -', 'cd --', 'cd ""', 'cd a\\b']) {
+      const commands = cwdsOf(['npm run first', cdLine, 'npm test']).map((c) => c[0]);
+      expect(commands, cdLine).not.toContain('npm test');
+    }
+  });
+
+  it('handles a chained cd .. inside one line and the allowlist decision', () => {
+    const dir = createTempDir();
+    mkdirSync(join(dir, 'frontend'));
+    const commands = parseWorkflowYaml(
+      '.github/workflows/ci.yml',
+      [
+        'on: push',
+        'jobs:',
+        '  test:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: cd frontend && npm ci && cd .. && npm run lint',
+        '      - run: |',
+        '          cd frontend',
+        '          npm ci',
+        '          cd ..',
+        '          npm test',
+      ].join('\n'),
+    );
+
+    // `npm run lint` ran at the repository root, and so did `npm test`.
+    expect(checkCommandAllowlist('npm run lint', commands, { cwd: dir })).toMatchObject({
+      allowed: true,
+    });
+    const lint = checkCommandAllowlist('npm run lint', commands, { cwd: dir });
+    expect(lint.allowed && lint.workingDirectory).toBeFalsy();
+    const test = checkCommandAllowlist('npm test', commands, { cwd: dir });
+    expect(test.allowed && test.workingDirectory).toBeFalsy();
+    // `npm ci` ran inside frontend.
+    expect(checkCommandAllowlist('npm ci', commands, { cwd: dir })).toMatchObject({
+      allowed: true,
+      workingDirectory: 'frontend',
+    });
+  });
+});
