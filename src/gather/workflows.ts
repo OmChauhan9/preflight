@@ -313,6 +313,82 @@ function readBlockScalar(
   return { text, nextIndex: i };
 }
 
+/**
+ * Reads a YAML plain (unquoted, non-block) scalar that may continue over more-indented
+ * lines, folding like YAML: continuation lines are joined with a single space and each
+ * blank line between them becomes a newline. `text` is null when the YAML would be
+ * invalid (for example a comment followed by more scalar text, or `key: value` inside the
+ * scalar), in which case the caller must not guess at a command.
+ */
+function readPlainScalar(
+  lines: readonly string[],
+  startIndex: number,
+  parentIndent: number,
+  rawFirstValue: string,
+): { text: string | null; nextIndex: number } {
+  const firstTrimmed = rawFirstValue.trim();
+  const firstClean = stripUnquotedComment(rawFirstValue).trim();
+  let text = firstClean;
+  let ended = firstClean !== firstTrimmed;
+  let invalid = false;
+  let blankLines = 0;
+
+  let i = startIndex;
+  while (i < lines.length) {
+    const rawLine = lines[i];
+    if (rawLine === undefined) {
+      break;
+    }
+
+    const trimmed = rawLine.trim();
+    if (trimmed.length === 0) {
+      if (!ended) {
+        blankLines += 1;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (countLeadingSpaces(rawLine) <= parentIndent) {
+      break;
+    }
+
+    if (trimmed.startsWith('#')) {
+      if (text.length > 0) {
+        ended = true;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (ended) {
+      invalid = true;
+      i += 1;
+      continue;
+    }
+
+    const clean = stripUnquotedComment(trimmed).trim();
+    if (/:(?:[ \t]|$)/.test(clean)) {
+      invalid = true;
+    }
+    if (clean !== trimmed) {
+      ended = true;
+    }
+
+    if (text.length === 0) {
+      text = clean;
+    } else if (blankLines > 0) {
+      text = `${text}${'\n'.repeat(blankLines)}${clean}`;
+    } else {
+      text = `${text} ${clean}`;
+    }
+    blankLines = 0;
+    i += 1;
+  }
+
+  return { text: invalid ? null : text, nextIndex: i };
+}
+
 function hasTrailingBackslashContinuation(trimmedLine: string): boolean {
   let count = 0;
   for (let i = trimmedLine.length - 1; i >= 0; i -= 1) {
@@ -690,11 +766,19 @@ export function parseWorkflowYaml(file: string, content: string): WorkflowComman
         currentStep.runBlocks.push(text);
         return nextIndex;
       }
-      const scalar = unquoteYamlScalar(kv.value);
-      if (scalar.length > 0) {
-        currentStep.runBlocks.push(scalar);
+      const startsQuoted = kv.value.startsWith('"') || kv.value.startsWith("'");
+      if (startsQuoted) {
+        const scalar = unquoteYamlScalar(kv.value);
+        if (scalar.length > 0) {
+          currentStep.runBlocks.push(scalar);
+        }
+        return lineIndex + 1;
       }
-      return lineIndex + 1;
+      const plain = readPlainScalar(lines, lineIndex + 1, blockParentIndent, kv.value);
+      if (plain.text !== null && plain.text.length > 0) {
+        currentStep.runBlocks.push(plain.text);
+      }
+      return plain.nextIndex;
     }
 
     return lineIndex + 1;

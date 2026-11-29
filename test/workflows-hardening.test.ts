@@ -282,3 +282,111 @@ describe('[C1] cd carries across lines of one run block', () => {
     expect(spawned).toEqual([{ binary: 'npm', cwd: join(dir, 'frontend') }]);
   });
 });
+
+describe('[C5] multi-line plain run scalars fold like YAML', () => {
+  function runCommands(yamlSteps: string[]): string[] {
+    const yaml = [
+      'on: push',
+      'jobs:',
+      '  lint:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      ...yamlSteps,
+    ].join('\n');
+    return parseWorkflowYaml('.github/workflows/ci.yml', yaml).map((c) => c.command);
+  }
+
+  it('joins more-indented continuation lines with single spaces', () => {
+    expect(
+      runCommands(['      - run: npx eslint .', '          --max-warnings 0']),
+    ).toEqual(['npx eslint . --max-warnings 0']);
+    expect(
+      runCommands([
+        '      - run: npx eslint .',
+        '          --max-warnings 0',
+        '          --cache',
+      ]),
+    ).toEqual(['npx eslint . --max-warnings 0 --cache']);
+  });
+
+  it('keeps the CI flags in the baseline so scoped commands cannot drop them', () => {
+    const commands = parseWorkflowYaml(
+      '.github/workflows/ci.yml',
+      [
+        'on: push',
+        'jobs:',
+        '  lint:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: npx eslint .',
+        '          --max-warnings 0',
+      ].join('\n'),
+    );
+    expect(commands.map((c) => c.command)).toEqual(['npx eslint . --max-warnings 0']);
+    expect(checkCommandAllowlist('npx eslint .', commands).allowed).toBe(false);
+    expect(checkCommandAllowlist('npx eslint . --max-warnings 0', commands).allowed).toBe(
+      true,
+    );
+  });
+
+  it('turns a blank line inside the scalar into a newline (separate commands)', () => {
+    expect(
+      runCommands([
+        '      - run: npm run lint',
+        '          --silent',
+        '',
+        '          npm test',
+      ]),
+    ).toEqual(['npm run lint --silent', 'npm test']);
+  });
+
+  it('reads a plain scalar that starts on the line after `run:`', () => {
+    expect(
+      runCommands(['      - run:', '          npx eslint .', '          --cache']),
+    ).toEqual(['npx eslint . --cache']);
+  });
+
+  it('works for non-dash step keys and stops at the next key or step', () => {
+    expect(
+      runCommands([
+        '      - name: Lint',
+        '        run: npx eslint .',
+        '          --max-warnings 0',
+        '        shell: bash',
+        '      - run: npm test',
+      ]),
+    ).toEqual(['npx eslint . --max-warnings 0', 'npm test']);
+  });
+
+  it('strips a trailing comment on the last line', () => {
+    expect(
+      runCommands(['      - run: npx eslint .', '          --cache # keep fast']),
+    ).toEqual(['npx eslint . --cache']);
+  });
+
+  it('refuses to guess when the YAML would be invalid', () => {
+    // A comment ends a plain scalar; further indented text is a YAML error.
+    expect(
+      runCommands(['      - run: npx eslint . # c', '          --max-warnings 0']),
+    ).toEqual([]);
+    expect(
+      runCommands([
+        '      - run: npx eslint .',
+        '          # c',
+        '          --max-warnings 0',
+      ]),
+    ).toEqual([]);
+    // `key: value` inside a plain multi-line scalar is a YAML error.
+    expect(runCommands(['      - run: npx eslint .', '          --x: y'])).toEqual([]);
+  });
+
+  it('leaves single-line plain and quoted scalars untouched', () => {
+    expect(
+      runCommands([
+        '      - run: npm run lint # trailing',
+        '      - run: "npm test"',
+        "      - run: 'npx vitest run'",
+      ]),
+    ).toEqual(['npm run lint', 'npm test', 'npx vitest run']);
+  });
+});
