@@ -170,6 +170,21 @@ function extractBPathFromDiffHeader(line: string): string | null {
   return null;
 }
 
+const UNIFIED_HUNK_HEADER_RE = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@(?:\s|$)/;
+const COMBINED_HUNK_HEADER_RE = /^@{3,} (?:-\d+(?:,\d+)? )+\+\d+(?:,\d+)? @{3,}(?:\s|$)/;
+
+function parseUnifiedHunkHeader(
+  line: string,
+): { oldCount: number; newCount: number } | null {
+  const match = UNIFIED_HUNK_HEADER_RE.exec(line);
+  if (!match) {
+    return null;
+  }
+  const oldCount = match[1] !== undefined ? Number.parseInt(match[1], 10) : 1;
+  const newCount = match[2] !== undefined ? Number.parseInt(match[2], 10) : 1;
+  return { oldCount, newCount };
+}
+
 export function parseChangedFilesFromDiff(diff: string): string[] {
   const files: string[] = [];
   const seen = new Set<string>();
@@ -186,6 +201,11 @@ export function parseChangedFilesFromDiff(diff: string): string[] {
   let currentHeaderFallback: string | null = null;
   let currentMinusPath: string | null = null;
   let currentBlockRecorded = false;
+  let inGitBlock = false;
+  let inGitHunks = false;
+  let inRawHunk = false;
+  let rawHunkOldRemaining = 0;
+  let rawHunkNewRemaining = 0;
 
   const flushBlock = (): void => {
     if (!currentBlockRecorded) {
@@ -204,6 +224,53 @@ export function parseChangedFilesFromDiff(diff: string): string[] {
     if (line.startsWith('diff --git ')) {
       flushBlock();
       currentHeaderFallback = extractBPathFromDiffHeader(line);
+      inGitBlock = true;
+      inGitHunks = false;
+      inRawHunk = false;
+      rawHunkOldRemaining = 0;
+      rawHunkNewRemaining = 0;
+      continue;
+    }
+
+    if (inGitBlock && inGitHunks) {
+      continue;
+    }
+
+    const hunkCounts = parseUnifiedHunkHeader(line);
+    if (hunkCounts !== null || COMBINED_HUNK_HEADER_RE.test(line)) {
+      if (inGitBlock) {
+        inGitHunks = true;
+      } else if (hunkCounts !== null) {
+        rawHunkOldRemaining = hunkCounts.oldCount;
+        rawHunkNewRemaining = hunkCounts.newCount;
+        inRawHunk = rawHunkOldRemaining > 0 || rawHunkNewRemaining > 0;
+      }
+      continue;
+    }
+
+    if (inRawHunk) {
+      if (line.startsWith('\\')) {
+        continue;
+      }
+      if (line.startsWith('-')) {
+        if (rawHunkOldRemaining > 0) {
+          rawHunkOldRemaining -= 1;
+        }
+      } else if (line.startsWith('+')) {
+        if (rawHunkNewRemaining > 0) {
+          rawHunkNewRemaining -= 1;
+        }
+      } else {
+        if (rawHunkOldRemaining > 0) {
+          rawHunkOldRemaining -= 1;
+        }
+        if (rawHunkNewRemaining > 0) {
+          rawHunkNewRemaining -= 1;
+        }
+      }
+      if (rawHunkOldRemaining === 0 && rawHunkNewRemaining === 0) {
+        inRawHunk = false;
+      }
       continue;
     }
 
@@ -215,9 +282,7 @@ export function parseChangedFilesFromDiff(diff: string): string[] {
 
     if (line.startsWith('--- ')) {
       const raw = line.slice('--- '.length).trim();
-      if (raw !== '/dev/null') {
-        currentMinusPath = stripDiffPrefix(raw, 'a/');
-      }
+      currentMinusPath = raw !== '/dev/null' ? stripDiffPrefix(raw, 'a/') : null;
       continue;
     }
 
