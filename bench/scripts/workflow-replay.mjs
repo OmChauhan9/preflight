@@ -6,7 +6,10 @@
 // read-only `gh api` GETs and are never written to disk. Makes no LLM calls.
 //
 // The model saw the bench table in its prompt, so this replay is indicative,
-// not a re-run.
+// not a re-run. New runs should use the bench's default real-workflow mode
+// (`preflight bench`), which shows the model the real workflows and scores
+// against the real allowlist directly; this script stays only to re-check the
+// committed legacy-table run.
 //
 // Requires an authenticated `gh` CLI and network access. Run from the
 // repository root after building:

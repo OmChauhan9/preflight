@@ -1,51 +1,29 @@
 #!/usr/bin/env node
-// No-LLM baseline for the bench corpus: for every case, propose every command in
-// the bench's baseline table (REPO_BASELINE_COMMANDS in src/bench/scorer.ts) and
-// list every changed file as a likely failure, then score with the project's own
-// scoreBenchCase. Makes no LLM provider calls.
+// LEGACY no-LLM baseline: reproduces the historical baseline row, which scores the trivial
+// strategy (propose every command, list every changed file) against the hand-written
+// REPO_BASELINE_COMMANDS table in src/bench/scorer.ts, NOT the repos' real workflows. That table
+// includes commands absent from the real workflows, so these numbers say nothing about real CI.
+//
+// This script is a thin wrapper over the built-in baseline (`runBaselineBench`, the same code as
+// `preflight bench --no-llm --baseline table`). For the honest baseline against each repo's REAL
+// workflow files at the case's head SHA, run (needs an authenticated `gh`, no API key):
+//   node dist/cli.js bench --no-llm --out /tmp/preflight-bench-baseline
 //
 // Run from the repository root after building:
 //   npm ci && npm run build
 //   node bench/scripts/no-llm-baseline.mjs
-import { loadBenchCases } from '../../dist/bench/loader.js';
-import { buildDefaultCaseContext, scoreBenchCase } from '../../dist/bench/scorer.js';
+import { runBaselineBench } from '../../dist/bench/index.js';
 
-const cases = loadBenchCases({ cwd: process.cwd(), casesDir: 'bench/cases' });
+const report = await runBaselineBench({
+  cwd: process.cwd(),
+  casesDir: 'bench/cases',
+  commandSource: 'table',
+});
+const { metrics } = report;
 
-let failCases = 0;
-let passCases = 0;
-let caught = 0;
-let targetHit = 0;
-let falseAlarms = 0;
-let refusals = 0;
-
-for (const benchCase of cases) {
-  const { workflowCommands } = buildDefaultCaseContext(benchCase);
-  const output = {
-    likely_failures: benchCase.changed_files.map((file) => ({
-      category: 'test',
-      target: file,
-      file,
-      reason: 'changed file',
-    })),
-    affected_jobs: [],
-    commands: workflowCommands.map((entry) => entry.command),
-    notes: '',
-  };
-  const score = scoreBenchCase(benchCase, output, workflowCommands);
-  refusals += score.refusedCommands.length;
-  if (benchCase.status === 'fail') {
-    failCases += 1;
-    if (score.commandCaught) caught += 1;
-    if (score.targetCaught) targetHit += 1;
-  } else {
-    passCases += 1;
-    if (score.falseAlarm) falseAlarms += 1;
-  }
-}
-
-console.log('No-LLM baseline (propose every baseline command, list every changed file)');
-console.log(`Caught:       ${caught} / ${failCases}`);
-console.log(`Target hit:   ${targetHit} / ${failCases}`);
-console.log(`False alarms: ${falseAlarms} / ${passCases}`);
-console.log(`Refusals:     ${refusals}`);
+console.log('LEGACY no-LLM baseline (hand-written table; propose every table command, list every changed file)');
+console.log(`Caught:       ${metrics.caught} / ${metrics.failedCases}`);
+console.log(`Target hit:   ${metrics.targetCaught} / ${metrics.failedCases}`);
+console.log(`False alarms: ${metrics.falseAlarms} / ${metrics.passingCases}`);
+console.log(`Refusals:     ${metrics.allowlistRefusals}`);
+console.log('For the real-workflow baseline run: node dist/cli.js bench --no-llm');

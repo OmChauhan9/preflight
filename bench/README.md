@@ -107,18 +107,48 @@ See [`bench/REPRO.md`](./REPRO.md) for the exact local reproduction commands and
 
 ---
 
+## How to Run the Benchmark
+
+`preflight bench` runs the 35 cases in `mode: triage`: the model is shown the changed file paths and a list of CI commands, proposes scoped commands, and nothing is executed. Where the CI commands come from is selectable:
+
+- **Real workflows (default).** For every case the bench fetches the repository's `.github/workflows/*.yml` at the case's `head_sha` with read-only `gh api` requests, parses them with Preflight's own workflow parser, shows those commands to the model the way `preflight check` would, and checks every proposed command with the real allowlist. It needs an installed and authenticated GitHub CLI (`gh auth login`); a missing or unauthenticated `gh` fails immediately, before the first LLM call. Fetched files are cached **outside the repository** in `~/.cache/preflight-bench/<owner>/<repo>/<sha>/` (override with `--workflows-cache <dir>`, which must not be inside the repo) and must never be committed; a warm cache needs no `gh` at all.
+- **Legacy table (`--baseline table`).** The old hand-written per-repo command table in `src/bench/scorer.ts`. It includes commands absent from the real workflows and the model sees it in its prompt, so it is kept only to reproduce the historical committed run.
+
+```bash
+npm ci && npm run build
+
+# Model run in real-workflow mode (write to a NEW directory; bench/results/ is the committed historical run)
+npm run bench -- --provider gemini --delay 4200 --out /tmp/preflight-bench-real
+
+# No-LLM baseline in the same mode: needs no API key and makes no LLM call
+npm run bench -- --no-llm --out /tmp/preflight-bench-baseline
+```
+
+`--no-llm` runs the trivial strategy (propose every workflow command the allowlist permits, flag every changed file as a likely failure) through the same scorer, and every model run also computes that baseline at the end for free and prints its row next to the model's in `summary.md`. `preflight bench` still refuses to write `--out` output when any case errors or no case matches.
+
+### How the Real-Workflow Run Is Scored
+
+- **Caught:** the model proposed a command that the real allowlist permits AND that equals (or is a legal scoping of) the case's `failing_command`.
+- **Uncatchable by design:** a failing case whose `failing_command` is not a workflow `run:` step (for example `pre-commit/action` runs it), so no allowlisted command can match it. These cases are listed separately in `summary.md` and excluded from the recall denominator.
+- **Recall:** `caught / catchable failing cases`.
+- **False alarm:** a passing PR on which the model reported at least one `likely_failures` entry (a claim-based flag; the commands it proposed play no part). **False-alarm rate** is `false alarms / passing cases`.
+- **Precision:** `caught / (caught + false alarms)`.
+- **Refusals:** proposed commands the allowlist refused. **`no_checks_run`:** cases where no proposed command was allowed. `summary.md` and `results.json` also list every case's allowed and refused commands.
+
+---
+
 ## Published Live Results
 
 The latest committed live triage benchmark run is archived in [`bench/results/summary.md`](./results/summary.md) and [`bench/results/results.json`](./results/results.json):
 
 - **Recorded Command:** `node dist/cli.js bench --provider gemini --delay 4200 --out bench/results` (Gemini Free Tier, `$0`)
-- **One-Command Reproduction (from a fresh clone):**
+- **One-Command Reproduction (from a fresh clone):** the committed run used the legacy hand-written table, so reproducing it needs `--baseline table`; without that flag `preflight bench` now scores against the real workflows (see [How to Run the Benchmark](#how-to-run-the-benchmark)).
   ```bash
   # Local $0 Ollama (requires `ollama serve` + `ollama pull qwen2.5-coder:7b`)
-  npm run bench -- --out /tmp/preflight-bench
+  npm run bench -- --baseline table --out /tmp/preflight-bench
 
   # Reproduce the published $0 Gemini Free Tier run (requires GEMINI_API_KEY)
-  npm run bench -- --provider gemini --delay 4200 --out /tmp/preflight-bench
+  npm run bench -- --baseline table --provider gemini --delay 4200 --out /tmp/preflight-bench
   ```
   `bench/results/` holds the committed run, so write new runs elsewhere; `preflight bench` refuses to write `--out` output when any case errors or no case matches.
 - **Timestamp:** `2026-11-26T17:06:10.089Z`
@@ -142,7 +172,7 @@ Replayed against the repos' actual workflow files at each case's head SHA, the s
 
 Target Hit (22/25) can't be re-scored from the committed results.json, which stores only likelyFailureCount; future runs also persist likely_failures.
 
-Reproduce the no-LLM baseline row (no LLM calls) from the repository root:
+Reproduce the no-LLM baseline row (no LLM calls) from the repository root (a thin wrapper over `preflight bench --no-llm --baseline table`, the LEGACY table):
 
 ```bash
 npm ci && npm run build
