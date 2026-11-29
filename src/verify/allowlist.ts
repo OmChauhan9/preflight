@@ -64,6 +64,8 @@ const SHELL_BUILTINS: ReadonlySet<string> = new Set([
   'declare',
   'trap',
   ':',
+  'builtin',
+  'command',
 ]);
 
 const DISALLOWED_BARE_ACTION_WORDS: ReadonlySet<string> = new Set([
@@ -1808,11 +1810,15 @@ type BaselineSegmentAnalysis =
 
 // A `cd`/`pushd`/`popd` only changes directory when it is the command being run: at the
 // start of the text, after a separator (`;` `&` `|` `{` `!`), or after a shell keyword
-// (`then`, `do`, ...), optionally behind `VAR=value` assignments. `echo Now cd into the
-// app` and `npm run cd` merely mention the word.
+// (`then`, `do`, ...), optionally behind `VAR=value` assignments and the `builtin`,
+// `command` and `eval` prefixes (`builtin cd frontend` changes directory too).
+// `echo Now cd into the app` and `npm run cd` merely mention the word.
 const CD_COMMAND_POSITION_SOURCE =
   '(?:^|[;&|{!]|\\b(?:then|do|else|elif|if|while|until|time)\\b)\\s*' +
-  '(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*(?:cd|pushd|popd)(?=$|[\\s;&|])';
+  '(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*(?:(?:builtin|command|eval)\\s+)*' +
+  '(?:cd|pushd|popd)(?=$|[\\s;&|])';
+const CD_PREFIX_BUILTINS: ReadonlySet<string> = new Set(['builtin', 'command']);
+const DIRECTORY_CHANGE_WORDS: ReadonlySet<string> = new Set(['cd', 'pushd', 'popd']);
 const QUOTED_TEXT_RE = /'[^']*'|"(?:[^"\\]|\\.)*"/g;
 
 function withoutQuotedText(text: string): string {
@@ -1836,10 +1842,23 @@ function analyzeBaselineSegment(
   if (!tokenized.ok) {
     return hasCdInCommandPosition(segment) ? { kind: 'stop' } : { kind: 'ignore' };
   }
-  const envFree = stripLeadingEnvTokens(tokenized.tokens);
+  let envFree = stripLeadingEnvTokens(tokenized.tokens);
+  // `builtin cd x` and `command cd x` run the cd builtin itself.
+  let prefixEnd = 0;
+  while (CD_PREFIX_BUILTINS.has(envFree[prefixEnd] ?? '')) {
+    prefixEnd += 1;
+  }
+  if (prefixEnd > 0 && DIRECTORY_CHANGE_WORDS.has(envFree[prefixEnd] ?? '')) {
+    envFree = envFree.slice(prefixEnd);
+  }
   const head = envFree[0];
   if (head === undefined) {
     return { kind: 'ignore' };
+  }
+
+  // `eval` re-parses its arguments as shell code, so a cd inside it cannot be modelled.
+  if (head === 'eval' && envFree.some((token) => /\b(?:cd|pushd|popd)\b/.test(token))) {
+    return { kind: 'stop' };
   }
 
   if (head === 'cd') {

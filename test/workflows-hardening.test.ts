@@ -686,6 +686,75 @@ describe('[N5] only a cd in command position counts as a directory change', () =
   });
 });
 
+describe('[R3] `builtin cd` / `command cd` are directory changes', () => {
+  function runBlock(runLines: string[]) {
+    return parseWorkflowYaml(
+      '.github/workflows/ci.yml',
+      [
+        'on: push',
+        'jobs:',
+        '  test:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: |',
+        ...runLines.map((line) => `          ${line}`),
+      ].join('\n'),
+    );
+  }
+
+  it.each(['builtin cd frontend', 'command cd frontend', 'builtin command cd frontend'])(
+    'follows %j into frontend for the next line',
+    (line) => {
+      const commands = runBlock([line, 'npm test']);
+      expect(commands.find((c) => c.command === 'npm test')?.workingDirectory).toBe('frontend');
+    },
+  );
+
+  it.each(['builtin cd frontend && npm test', 'command cd frontend && npm test'])(
+    'runs the rest of %j in frontend',
+    (line) => {
+      const decision = checkCommandAllowlist('npm test', [
+        { file: '.github/workflows/ci.yml', job: 'test', command: line },
+      ]);
+      expect(decision).toMatchObject({ allowed: true, workingDirectory: 'frontend' });
+    },
+  );
+
+  it.each([
+    'builtin pushd frontend',
+    'command pushd frontend',
+    'builtin popd',
+    'command popd',
+    'npm run lint; builtin cd other',
+    'npm run lint; command cd other',
+    'eval cd other',
+    'builtin cd "$DIR"',
+  ])('drops the rest of the block after %j', (line) => {
+    const commands = runBlock(['npm run first', line, 'npm test']).map((c) => c.command);
+    expect(commands).toContain('npm run first');
+    expect(commands).not.toContain('npm test');
+  });
+
+  it.each(['builtin pushd frontend && npm test', 'eval cd other && npm test'])(
+    'does not allowlist what follows %j on the same line',
+    (line) => {
+      const decision = checkCommandAllowlist('npm test', [
+        { file: '.github/workflows/ci.yml', job: 'test', command: line },
+      ]);
+      expect(decision.allowed).toBe(false);
+    },
+  );
+
+  it('does not treat `command -v cd` or a mention of the words as a directory change', () => {
+    for (const line of ['command -v cd', 'echo builtin cd frontend']) {
+      const commands = runBlock(['npm run first', line, 'npm test']);
+      const last = commands.find((c) => c.command === 'npm test');
+      expect(last, line).toBeDefined();
+      expect(last?.workingDirectory).toBeUndefined();
+    }
+  });
+});
+
 describe('[N7] << inside arithmetic is a shift, not a heredoc', () => {
   it.each([
     'echo $((1 << 4))',
