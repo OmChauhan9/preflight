@@ -36,7 +36,11 @@ export type AllowlistDecision =
       reason: string;
     };
 
-export type CommandCheckStatus = 'passed' | 'failed' | 'timed_out' | 'refused';
+/**
+ * `no_tests_ran`: the command exited 0 but its output says it ran zero tests, so it is
+ * not counted as a pass.
+ */
+export type CommandCheckStatus = 'passed' | 'failed' | 'timed_out' | 'refused' | 'no_tests_ran';
 
 export interface CommandCheckResult {
   command: string;

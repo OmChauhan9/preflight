@@ -148,12 +148,10 @@ describe('[C3] test-runner positionals must look like test targets', () => {
     expect(allowed(candidate, WORKFLOWS, cwd)).toBe(true);
   });
 
-  it('does not restrict linters, formatters, or filter-only runners to test paths', () => {
+  it('does not restrict linters or formatters to test paths', () => {
     const cwd = createRepo(FILES);
     expect(allowed('npx eslint scripts/release.cjs', WORKFLOWS, cwd)).toBe(true);
     expect(allowed('npx eslint src/util.ts', WORKFLOWS, cwd)).toBe(true);
-    expect(allowed('npx vitest run src/util.ts', WORKFLOWS, cwd)).toBe(true);
-    expect(allowed('npx jest src/util.ts', WORKFLOWS, cwd)).toBe(true);
   });
 
   it('keeps accepting a positional that appears verbatim in the CI command', () => {
@@ -370,11 +368,6 @@ describe('[N2] --passWithNoTests CI commands only scope to test targets', () => 
     expect(allowed(candidate, [wf(ci)], cwd)).toBe(true);
   });
 
-  it('does not restrict vitest/jest when the CI command lacks --passWithNoTests', () => {
-    const cwd = createRepo(FILES);
-    expect(allowed('npx vitest run src/env.ts', [wf('npx vitest run')], cwd)).toBe(true);
-    expect(allowed('npx jest src/env.ts', [wf('npx jest')], cwd)).toBe(true);
-  });
 
   it('does not let a candidate add --passWithNoTests itself', () => {
     const cwd = createRepo(FILES);
@@ -546,5 +539,75 @@ describe('[F5] test-name filter flags are refused unless the CI command has them
     const cwd = createRepo(['tests/test_a.py']);
     expect(allowed('pytest -m unit tests/test_a.py', WORKFLOWS, cwd)).toBe(true);
     expect(allowed('pytest --verbose tests/test_a.py', WORKFLOWS, cwd)).toBe(true);
+  });
+});
+
+describe('[R1] vitest/jest positionals must look like test targets even without --passWithNoTests', () => {
+  // `passWithNoTests: true` in vitest.config.*, jest.config.* or package.json "jest" makes a
+  // filter that matches no test file exit 0, exactly like the CLI flag, and Preflight cannot
+  // see that setting from the CI command.
+  const FILES = ['src/env.ts', 'src/util.test.ts', 'tests/a.test.js', 'test/cli.test.ts'];
+  const WORKFLOWS = [wf('npx vitest run'), wf('npx vitest'), wf('npx jest'), wf('jest --ci')];
+
+  it.each([
+    'npx vitest run src/env.ts',
+    'npx vitest src/env.ts',
+    'npx jest src/env.ts',
+    'jest --ci src/env.ts',
+    'npx vitest run src',
+    'npx jest --testPathPattern src/env.ts',
+    'npx jest --testPathPattern=src/env.ts',
+  ])('refuses %s', (candidate) => {
+    const cwd = createRepo(FILES);
+    const decision = checkCommandAllowlist(candidate, WORKFLOWS, { cwd });
+    expect(decision.allowed).toBe(false);
+    if (!decision.allowed) {
+      expect(decision.reason).toMatch(/test/i);
+    }
+  });
+
+  it.each([
+    'npx vitest run src/util.test.ts',
+    'npx vitest run tests/a.test.js',
+    'npx vitest run test',
+    'npx vitest test/cli.test.ts',
+    'npx jest test/cli.test.ts',
+    'jest --ci tests/a.test.js',
+    'npx jest --testPathPattern test/cli.test.ts',
+  ])('still allows %s', (candidate) => {
+    const cwd = createRepo(FILES);
+    expect(allowed(candidate, WORKFLOWS, cwd)).toBe(true);
+  });
+
+  it('applies without a cwd too (static bench scoring)', () => {
+    expect(checkCommandAllowlist('npx vitest run src/env.ts', WORKFLOWS).allowed).toBe(false);
+    expect(checkCommandAllowlist('npx vitest run src/env.test.ts', WORKFLOWS).allowed).toBe(true);
+  });
+
+  it('exempts modes whose positionals are source files (vitest related, jest --findRelatedTests)', () => {
+    const cwd = createRepo(FILES);
+    expect(allowed('npx vitest related src/env.ts', [wf('npx vitest related')], cwd)).toBe(true);
+    expect(allowed('npx jest --findRelatedTests src/env.ts', WORKFLOWS, cwd)).toBe(true);
+    expect(
+      allowed('npx jest --findRelatedTests src/env.ts', [wf('npx jest --findRelatedTests')], cwd),
+    ).toBe(true);
+  });
+
+  it('refuses source positionals for a package script that runs vitest or jest', () => {
+    const cwd = createPackageRepo(
+      scripts({ unit: 'vitest run', specs: 'npm run unit', jst: 'jest --ci', lint: 'eslint .' }),
+      FILES,
+    );
+    const baselines = [wf('npm run unit'), wf('npm run specs'), wf('npm run jst'), wf('npm run lint')];
+    for (const candidate of [
+      'npm run unit -- src/env.ts',
+      'npm run specs -- src/env.ts',
+      'npm run jst -- src/env.ts',
+    ]) {
+      expect(allowed(candidate, baselines, cwd), candidate).toBe(false);
+    }
+    expect(allowed('npm run unit -- src/util.test.ts', baselines, cwd)).toBe(true);
+    expect(allowed('npm run jst -- tests/a.test.js', baselines, cwd)).toBe(true);
+    expect(allowed('npm run lint -- src/env.ts', baselines, cwd)).toBe(true);
   });
 });

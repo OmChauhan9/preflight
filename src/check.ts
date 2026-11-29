@@ -229,6 +229,8 @@ function formatStatusBadge(status: CommandCheckResult['status']): string {
       return 'TIMEOUT';
     case 'refused':
       return 'REFUSED';
+    case 'no_tests_ran':
+      return 'NO TESTS';
   }
 }
 
@@ -290,6 +292,11 @@ function formatCommandCheck(result: CommandCheckResult): string[] {
       result.refusalReason ??
       'command is not allowlisted by repository CI workflows';
     lines.push(`    Refused: ${reason}`);
+    return lines;
+  }
+
+  if (result.status === 'no_tests_ran') {
+    lines.push('    Exited 0 but ran zero tests; not counted as a pass.');
     return lines;
   }
 

@@ -818,7 +818,6 @@ const SAFE_ENUM_VALUE_FLAGS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
 // Runners that execute (import/require) every file path they are given, so a scoped
 // positional must look like a test: `node --test scripts/release.cjs` or
 // `pytest scripts/build.py` would otherwise run an arbitrary repo script.
-// Filter-style runners (vitest, jest) only match positionals against discovered tests.
 const FILE_EXECUTING_TEST_RUNNER_TOOLS: ReadonlySet<string> = new Set([
   'pytest',
   'py.test',
@@ -832,6 +831,20 @@ const FILE_EXECUTING_TEST_RUNNER_TOOLS: ReadonlySet<string> = new Set([
   'ava',
   'uvu',
   'jasmine',
+]);
+// Filter-style runners: a positional only selects among discovered test files. When it
+// selects none, `passWithNoTests` (a CLI flag, or a setting in vitest.config.*,
+// jest.config.* or package.json "jest" that Preflight cannot see from the CI command)
+// makes the run exit 0, so a non-test positional would be reported as "passed". Their
+// positionals must therefore look like tests too, except in the modes below.
+const FILTER_TEST_RUNNER_TOOLS: ReadonlySet<string> = new Set(['vitest', 'jest']);
+// Modes of those runners whose positionals are source files whose related tests are run.
+// A file with no related test still exits 0 under passWithNoTests; runVerify catches that
+// from the output (see zero-tests.ts).
+const RELATED_SOURCE_FILE_SUBCOMMANDS: ReadonlySet<string> = new Set(['related']);
+const RELATED_SOURCE_FILE_FLAGS: ReadonlySet<string> = new Set([
+  '--findRelatedTests',
+  '--find-related-tests',
 ]);
 const PACKAGE_MANAGERS_WITH_TEST_SCRIPTS: ReadonlySet<string> = new Set([
   'npm',
@@ -2212,6 +2225,22 @@ function formatRequiredFlagPositionNote(
   return '';
 }
 
+function isFilterTestRunnerSignature(signature: readonly string[]): boolean {
+  return signature.some((token) =>
+    FILTER_TEST_RUNNER_TOOLS.has(posixPath.basename(token.replace(/\\/g, '/'))),
+  );
+}
+
+function takesRelatedSourceFiles(
+  signature: readonly string[],
+  extraArgs: readonly string[],
+): boolean {
+  return (
+    signature.some((token) => RELATED_SOURCE_FILE_SUBCOMMANDS.has(token)) ||
+    extraArgs.some((arg) => RELATED_SOURCE_FILE_FLAGS.has(arg.split('=')[0] ?? arg))
+  );
+}
+
 function isFileExecutingTestRunnerSignature(signature: readonly string[]): boolean {
   for (let i = 0; i < signature.length; i += 1) {
     const token = signature[i];
@@ -2249,10 +2278,11 @@ function isFileExecutingTestRunnerSignature(signature: readonly string[]): boole
 const MAX_PACKAGE_JSON_BYTES = 1024 * 1024;
 const MAX_SCRIPT_NESTING = 10;
 const TSC_IN_SCRIPT_RE = /(?:^|[\s;&|(/\\'"=:])(?:vue-)?tsc(?=$|[\s;&|)'"\\])/;
+const FILTER_TEST_RUNNER_IN_SCRIPT_RE = /(?:^|[\s;&|(/\\'"=:])(?:vitest|jest)(?=$|[\s;&|)'"\\])/;
 const NESTED_SCRIPT_RE =
   /\b(?:npm|pnpm|yarn|bun)(?:\s+-{1,2}[\w-]+)*\s+(?:(?:run|run-script)(?:\s+-{1,2}[\w-]+)*\s+)?([A-Za-z0-9:_.-]+)/g;
 
-type PackageScriptKind = 'tsc' | 'unknown' | 'clean';
+type PackageScriptKind = 'tsc' | 'test-runner' | 'unknown' | 'clean';
 
 /** The package.json script a package-manager command invokes, when that is unambiguous. */
 function packageScriptName(tokens: readonly string[]): string | null {
@@ -2315,9 +2345,10 @@ function readNearestPackageScripts(
   }
 }
 
-function scriptInvokesTsc(
+function scriptInvokes(
   scripts: Record<string, unknown>,
   name: string,
+  toolRe: RegExp,
   seen: Set<string>,
   depth: number,
 ): boolean {
@@ -2333,12 +2364,12 @@ function scriptInvokesTsc(
   if (typeof body !== 'string') {
     return false;
   }
-  if (TSC_IN_SCRIPT_RE.test(body)) {
+  if (toolRe.test(body)) {
     return true;
   }
   for (const match of body.matchAll(NESTED_SCRIPT_RE)) {
     const nested = match[1];
-    if (nested !== undefined && scriptInvokesTsc(scripts, nested, seen, depth + 1)) {
+    if (nested !== undefined && scriptInvokes(scripts, nested, toolRe, seen, depth + 1)) {
       return true;
     }
   }
@@ -2352,7 +2383,12 @@ function classifyPackageScript(
   if (scripts === null || typeof scripts[name] !== 'string') {
     return 'unknown';
   }
-  return scriptInvokesTsc(scripts, name, new Set<string>(), 0) ? 'tsc' : 'clean';
+  if (scriptInvokes(scripts, name, TSC_IN_SCRIPT_RE, new Set<string>(), 0)) {
+    return 'tsc';
+  }
+  return scriptInvokes(scripts, name, FILTER_TEST_RUNNER_IN_SCRIPT_RE, new Set<string>(), 0)
+    ? 'test-runner'
+    : 'clean';
 }
 
 function isExactArgsOnlySignature(signature: readonly string[]): boolean {
@@ -2402,12 +2438,29 @@ function looksLikeTestTarget(
   return false;
 }
 
+// A test-path pattern selects test files just like a positional, so it obeys the same rule.
+function testPathPatternError(
+  flagName: string,
+  value: string,
+  requireTestTargets: boolean,
+  pathContext: ScopedPathContext | null,
+): string | null {
+  if (
+    !requireTestTargets ||
+    !SAFE_PATH_PATTERN_FLAGS.has(flagName) ||
+    looksLikeTestTarget(value, pathContext)
+  ) {
+    return null;
+  }
+  return `Value "${value}" for "${flagName}" does not look like a test file or directory (a pattern that matches no test can still exit 0)`;
+}
+
 function validateScopedArguments(
   candidateExtraArgs: readonly string[],
   baselineExtraArgs: readonly string[],
   signature: readonly string[],
   pathContext: ScopedPathContext | null,
-  options: { forbidNewPositionals?: string } = {},
+  options: { forbidNewPositionals?: string; requireTestTargets?: boolean } = {},
 ): string | null {
   const baselineStandaloneFlags = new Map<string, BaselineFlagEntry>();
   const baselineDangerousStandaloneFlags = new Map<string, BaselineFlagEntry>();
@@ -2486,7 +2539,10 @@ function validateScopedArguments(
 
   const maxAllowedDoubleDashCount = Math.max(baselineDoubleDashDepth, 1);
   const requireTestTargets =
+    options.requireTestTargets === true ||
     isFileExecutingTestRunnerSignature(signature) ||
+    (isFilterTestRunnerSignature(signature) &&
+      !takesRelatedSourceFiles(signature, [...baselineExtraArgs, ...candidateExtraArgs])) ||
     baselineExtraArgs.some((arg) =>
       PASS_WITH_NO_TESTS_FLAGS.has(arg.split('=')[0] ?? arg),
     );
@@ -2545,6 +2601,10 @@ function validateScopedArguments(
         if (valueError !== null) {
           return valueError;
         }
+        const patternError = testPathPatternError(flagName, flagVal, requireTestTargets, pathContext);
+        if (patternError !== null) {
+          return patternError;
+        }
         continue;
       }
 
@@ -2584,6 +2644,10 @@ function validateScopedArguments(
         const valueError = validateFlagValue(arg, next, signature);
         if (valueError !== null) {
           return valueError;
+        }
+        const patternError = testPathPatternError(arg, next, requireTestTargets, pathContext);
+        if (patternError !== null) {
+          return patternError;
         }
         i += 1;
         continue;
@@ -2965,7 +3029,7 @@ export function checkCommandAllowlist(
         ? {
             forbidNewPositionals: `Cannot verify positional "%ARG%": the body of package script "${scriptName ?? ''}" could not be read from package.json (missing, unparseable, or not a script), and it may forward the argument to tsc or run it as code`,
           }
-        : {},
+        : { requireTestTargets: scriptKind === 'test-runner' },
     );
     if (validationError === null) {
       return buildAllowedDecision(candidateTokens, baseline, cwdContext);
