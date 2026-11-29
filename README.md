@@ -367,6 +367,14 @@ Recorded on `2026-11-26T17:06:10.089Z` via `node dist/cli.js bench --provider ge
 - **Verification & CI:** **359 Vitest unit and adversarial security tests across 12 test files** passing on every pull request via [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (`lint`, `typecheck`, `build`, `test`).
 - **Benchmarks:** 35-PR curated corpus (`bench/cases/`), 2 local `<1s` reproductions ([`bench/REPRO.md`](./bench/REPRO.md)), and a committed live `$0` Gemini Free Tier triage run ([`bench/results/summary.md`](./bench/results/summary.md), [`bench/results/results.json`](./bench/results/results.json)). *(Other presets — `ollama`, `groq`, `openrouter`, `openai`, `cerebras`, `custom` — are unit-tested with mocked `fetch` and can be benchmarked anytime with `npm run bench -- --provider <preset> --out bench/results`.)*
 
+### Future Work
+
+Planned capabilities not yet implemented in `v0.1.0`:
+
+1. **Deterministic Zero-LLM Planner (`--no-llm`), `--dry-run`, and `--strict` Fail-Closed Mode:** A static, 0-token command planner derived from changed files, import-graph affected tests, and `.github/workflows/*.yml` (also enabling LLM-vs-static baseline benchmarking on the 35-PR corpus), a `--dry-run` allowlist preview without subprocess execution, and a `--strict` flag that exits non-zero when files changed but `no_checks_run` occurred.
+2. **`package.json` Script-Aware Allowlist & `preflight allowlist` Audit Command:** Safe static resolution of simple single-command `package.json` scripts so tool-specific flag guards (e.g., `tsc -t`) apply across `npm run <script> -- ...` pass-through arguments, paired with a CLI command to inspect extracted workflow rules and explain allow/refuse decisions.
+3. **Content-Addressed Local Verification Cache (`~/.cache/preflight/`):** SHA-256 input fingerprinting over changed files, transitive import-graph files, configs/lockfiles, and workflows so repeated agent and `pre-push` checks on an unchanged tree can skip redundant LLM and subprocess work (with `--no-cache` opt-out and secret-redacted storage outside the repo).
+
 ---
 
 ## Documentation
