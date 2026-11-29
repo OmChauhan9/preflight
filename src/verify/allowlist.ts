@@ -822,6 +822,12 @@ const PACKAGE_MANAGERS_WITH_TEST_SCRIPTS: ReadonlySet<string> = new Set([
   'yarn',
   'bun',
 ]);
+// `tsc`/`vue-tsc` ignore tsconfig.json whenever file arguments are given, so a file-scoped
+// run checks different options than CI and its exit code proves nothing. Package scripts
+// that (almost certainly) wrap tsc forward extra arguments to it. Commands with these
+// signatures may only repeat the CI arguments exactly.
+const TYPECHECK_SCRIPT_NAME_RE =
+  /(?:^|[:_.-])(?:type-?check|check-?types?|types|tsc|vue-tsc)(?:$|[:_.-])/i;
 const TEST_SCRIPT_NAME_RE = /^test(?:[:._-].*)?$/i;
 const TEST_FILE_NAME_PATTERNS: readonly RegExp[] = [
   /\.(?:test|spec)\.[^./]+$/i,
@@ -2177,6 +2183,18 @@ function isFileExecutingTestRunnerSignature(signature: readonly string[]): boole
   return false;
 }
 
+function isExactArgsOnlySignature(signature: readonly string[]): boolean {
+  if (signature.some((token) => isTscToolToken(token))) {
+    return true;
+  }
+  const first = signature[0];
+  return (
+    first !== undefined &&
+    PACKAGE_MANAGERS_WITH_TEST_SCRIPTS.has(first) &&
+    signature.slice(1).some((token) => TYPECHECK_SCRIPT_NAME_RE.test(token))
+  );
+}
+
 /**
  * True when a scoped positional names a test file or a test directory: `*.test.*`,
  * `*.spec.*`, `test_*.py`, `*_test.py`, anything under `test/`, `tests/`, `__tests__/`, or
@@ -2717,6 +2735,15 @@ export function checkCommandAllowlist(
     }
 
     const baselineExtraArgs = baseline.tokens.slice(baseline.consumed);
+    if (
+      isExactArgsOnlySignature(baseline.signature) &&
+      !arraysEqual(candidateExtraArgs, baselineExtraArgs)
+    ) {
+      if (firstValidationError === null) {
+        firstValidationError = `Command "${candidateParsed.signature.join(' ')}" is a type check that ignores tsconfig.json when given file arguments; it must repeat the CI command's arguments exactly`;
+      }
+      continue;
+    }
     const validationError = validateScopedArguments(
       candidateExtraArgs,
       baselineExtraArgs,

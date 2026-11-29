@@ -779,10 +779,15 @@ describe('checkCommandAllowlist', () => {
       checkCommandAllowlist('pytest -vv tests/test_a.py', [wf('pytest -vv')])
         .allowed,
     ).toBe(true);
+    // tsc ignores tsconfig.json when given files, so it is exact-match only ([C4]).
     expect(
       checkCommandAllowlist('tsc --noEmit -t es2022 src/index.ts', [
         wf('tsc --noEmit -t es2022'),
       ]).allowed,
+    ).toBe(false);
+    expect(
+      checkCommandAllowlist('tsc --noEmit -t es2022', [wf('tsc --noEmit -t es2022')])
+        .allowed,
     ).toBe(true);
     expect(
       checkCommandAllowlist('tsc --noEmit -t es5', [

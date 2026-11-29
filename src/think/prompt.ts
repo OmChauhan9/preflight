@@ -39,6 +39,7 @@ const THINK_SYSTEM_PROMPT = [
   '',
   'COMMAND SCOPING RULES (CRITICAL):',
   '- ONLY suggest scoped versions of the provided CI workflow commands using the exact same tool and subcommand (e.g., narrowing a test runner or linter to specific changed files or affected test files).',
+  '- Type checkers (tsc, vue-tsc, and package scripts such as "typecheck") ignore tsconfig.json when given file arguments, so never scope or narrow them to files: copy the CI type-check command verbatim.',
   '- NEVER invent unrelated shell commands, package installs, or arbitrary shell chaining/redirection (never use ";", "&&", "||", "|", backticks, "$(...)", ">", "<", or ".." path traversal).',
   '- Keep "commands" minimal, non-redundant, and targeted to the changed files and affected tests. If no workflow commands apply, return empty arrays.',
   '',

@@ -149,3 +149,68 @@ describe('[C3] test-runner positionals must look like test targets', () => {
     expect(allowed('node --test tests', [wf('node --test')], cwd)).toBe(false);
   });
 });
+
+describe('[C4] tsc / vue-tsc / typecheck scripts are exact-match only', () => {
+  const WORKFLOWS = [
+    wf('tsc --noEmit'),
+    wf('npx tsc --noEmit'),
+    wf('pnpm exec tsc --noEmit'),
+    wf('vue-tsc --noEmit'),
+    wf('npm run typecheck'),
+    wf('npm run check-types'),
+    wf('pnpm typecheck'),
+    wf('yarn type-check'),
+    wf('bun run typecheck'),
+    wf('npx eslint .'),
+  ];
+
+  it.each([
+    // File arguments make tsc ignore tsconfig.json, so a "pass" proves nothing.
+    'tsc --noEmit src/a.ts',
+    'npx tsc --noEmit src/a.ts',
+    'pnpm exec tsc --noEmit src/a.ts',
+    'vue-tsc --noEmit src/a.ts',
+    'npx tsc src/a.ts',
+    // Dropping or adding flags is not "exact" either.
+    'npx tsc',
+    'npx tsc --noEmit --pretty',
+    // Package scripts that wrap tsc forward their arguments to it.
+    'npm run typecheck -- src/a.ts',
+    'npm run check-types -- src/a.ts',
+    'pnpm typecheck src/a.ts',
+    'yarn type-check src/a.ts',
+    'bun run typecheck src/a.ts',
+  ])('refuses %s', (candidate) => {
+    const cwd = createRepo(['src/a.ts']);
+    const decision = checkCommandAllowlist(candidate, WORKFLOWS, { cwd });
+    expect(decision.allowed).toBe(false);
+  });
+
+  it.each([
+    'tsc --noEmit',
+    'npx tsc --noEmit',
+    'pnpm exec tsc --noEmit',
+    'vue-tsc --noEmit',
+    'npm run typecheck',
+    'npm run check-types',
+    'pnpm typecheck',
+    'yarn type-check',
+    'bun run typecheck',
+  ])('still allows the unmodified CI command %s', (candidate) => {
+    const cwd = createRepo(['src/a.ts']);
+    expect(allowed(candidate, WORKFLOWS, cwd)).toBe(true);
+  });
+
+  it('refuses a positional even when the CI baseline carries tsc flags', () => {
+    const cwd = createRepo(['src/index.ts']);
+    expect(
+      allowed('tsc --noEmit -t es2022 src/index.ts', [wf('tsc --noEmit -t es2022')], cwd),
+    ).toBe(false);
+    expect(allowed('tsc --noEmit -t es2022', [wf('tsc --noEmit -t es2022')], cwd)).toBe(true);
+  });
+
+  it('keeps scoping linters that handle file arguments correctly', () => {
+    const cwd = createRepo(['src/a.ts']);
+    expect(allowed('npx eslint src/a.ts', WORKFLOWS, cwd)).toBe(true);
+  });
+});
