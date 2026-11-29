@@ -15,7 +15,43 @@ interface ParsedBlockScalarHeader {
 interface PendingStep {
   stepName?: string;
   workingDirectory?: string;
+  shell?: string;
   runBlocks: string[];
+}
+
+const POSIX_SHELL_NAMES = new Set(['sh', 'bash', 'dash', 'ash', 'ksh', 'zsh']);
+
+function getShellExecutableName(token: string): string {
+  const stripped = token.replace(/^['"]|['"]$/g, '');
+  const parts = stripped.split(/[\\/]/);
+  const last = parts[parts.length - 1] ?? '';
+  return last.toLowerCase().replace(/\.exe$/, '');
+}
+
+function isPosixShell(shell: string | undefined): boolean {
+  if (shell === undefined) {
+    return true;
+  }
+
+  const trimmed = shell.trim();
+  if (trimmed.length === 0) {
+    return true;
+  }
+
+  const tokens = trimmed.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+  let exe = getShellExecutableName(tokens[0] ?? '');
+  if (exe === 'env') {
+    for (let i = 1; i < tokens.length; i += 1) {
+      const tok = tokens[i] ?? '';
+      if (tok.startsWith('-') || tok.includes('=')) {
+        continue;
+      }
+      exe = getShellExecutableName(tok);
+      break;
+    }
+  }
+
+  return POSIX_SHELL_NAMES.has(exe);
 }
 
 function countLeadingSpaces(line: string): number {
@@ -250,8 +286,10 @@ function readBlockScalar(
       break;
     }
 
-    if (header.explicitIndent === null) {
-      contentIndent = contentIndent === null ? indent : Math.min(contentIndent, indent);
+    if (contentIndent === null) {
+      contentIndent = indent;
+    } else if (indent < contentIndent) {
+      break;
     }
 
     collected.push({ indent, raw: rawLine, blank: false });
@@ -333,6 +371,7 @@ export function parseWorkflowYaml(file: string, content: string): WorkflowComman
   const results: WorkflowCommand[] = [];
 
   let workflowDefaultWorkingDir: string | undefined;
+  let workflowDefaultShell: string | undefined;
   let inTopDefaults = false;
   let topDefaultsIndent = -1;
   let inTopDefaultsRun = false;
@@ -345,6 +384,7 @@ export function parseWorkflowYaml(file: string, content: string): WorkflowComman
   let jobIdIndent = -1;
   let jobPropIndent = -1;
   let jobWorkingDir: string | undefined;
+  let jobShell: string | undefined;
   let inJobDefaults = false;
   let jobDefaultsIndent = -1;
   let inJobDefaultsRun = false;
@@ -358,6 +398,12 @@ export function parseWorkflowYaml(file: string, content: string): WorkflowComman
 
   const flushStep = (): void => {
     if (!currentStep || currentJob === null) {
+      currentStep = null;
+      return;
+    }
+
+    const effectiveShell = currentStep.shell ?? jobShell ?? workflowDefaultShell;
+    if (!isPosixShell(effectiveShell)) {
       currentStep = null;
       return;
     }
@@ -390,6 +436,7 @@ export function parseWorkflowYaml(file: string, content: string): WorkflowComman
     currentJob = null;
     jobPropIndent = -1;
     jobWorkingDir = undefined;
+    jobShell = undefined;
     inJobDefaults = false;
     jobDefaultsIndent = -1;
     inJobDefaultsRun = false;
@@ -402,7 +449,7 @@ export function parseWorkflowYaml(file: string, content: string): WorkflowComman
 
   const applyStepKeyValue = (
     kv: ParsedKeyValue,
-    keyIndent: number,
+    blockParentIndent: number,
     lineIndex: number,
   ): number => {
     if (!currentStep) {
@@ -425,13 +472,21 @@ export function parseWorkflowYaml(file: string, content: string): WorkflowComman
       return lineIndex + 1;
     }
 
+    if (kv.key === 'shell') {
+      const value = unquoteYamlScalar(kv.value);
+      if (value.length > 0) {
+        currentStep.shell = value;
+      }
+      return lineIndex + 1;
+    }
+
     if (kv.key === 'run') {
       const blockHeader = parseBlockScalarHeader(kv.value);
       if (blockHeader !== null) {
         const { text, nextIndex } = readBlockScalar(
           lines,
           lineIndex + 1,
-          keyIndent,
+          blockParentIndent,
           blockHeader,
         );
         currentStep.runBlocks.push(text);
@@ -501,10 +556,17 @@ export function parseWorkflowYaml(file: string, content: string): WorkflowComman
           i += 1;
           continue;
         }
-        if (inTopDefaultsRun && indent > topDefaultsRunIndent && kv.key === 'working-directory') {
-          const val = unquoteYamlScalar(kv.value);
-          if (val.length > 0) {
-            workflowDefaultWorkingDir = val;
+        if (inTopDefaultsRun && indent > topDefaultsRunIndent) {
+          if (kv.key === 'working-directory') {
+            const val = unquoteYamlScalar(kv.value);
+            if (val.length > 0) {
+              workflowDefaultWorkingDir = val;
+            }
+          } else if (kv.key === 'shell') {
+            const val = unquoteYamlScalar(kv.value);
+            if (val.length > 0) {
+              workflowDefaultShell = val;
+            }
           }
         }
       }
@@ -580,7 +642,7 @@ export function parseWorkflowYaml(file: string, content: string): WorkflowComman
         const remainder = afterDash.trim();
         const kv = parseYamlKeyValue(remainder);
         if (kv !== null) {
-          i = applyStepKeyValue(kv, stepKeyIndent, i);
+          i = applyStepKeyValue(kv, stepDashIndent, i);
           continue;
         }
 
@@ -607,13 +669,23 @@ export function parseWorkflowYaml(file: string, content: string): WorkflowComman
 
     const kv = parseYamlKeyValue(trimmed);
     if (kv !== null) {
-      if (inJobDefaultsRun && indent > jobDefaultsRunIndent && kv.key === 'working-directory') {
-        const val = unquoteYamlScalar(kv.value);
-        if (val.length > 0) {
-          jobWorkingDir = val;
+      if (inJobDefaultsRun && indent > jobDefaultsRunIndent) {
+        if (kv.key === 'working-directory') {
+          const val = unquoteYamlScalar(kv.value);
+          if (val.length > 0) {
+            jobWorkingDir = val;
+          }
+          i += 1;
+          continue;
         }
-        i += 1;
-        continue;
+        if (kv.key === 'shell') {
+          const val = unquoteYamlScalar(kv.value);
+          if (val.length > 0) {
+            jobShell = val;
+          }
+          i += 1;
+          continue;
+        }
       }
 
       if (inJobDefaults && !inJobDefaultsRun && indent > jobDefaultsIndent && kv.key === 'run') {
