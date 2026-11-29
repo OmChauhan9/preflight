@@ -1,3 +1,5 @@
+import { hasUrlCredentials } from './http.js';
+
 export type ProviderName =
   | 'ollama'
   | 'groq'
@@ -120,6 +122,13 @@ export function resolveProviderConfig(
 
   const rawBaseUrl =
     nonEmpty(options.baseUrl) ?? nonEmpty(env.PREFLIGHT_BASE_URL) ?? presetBaseUrl;
+  if (rawBaseUrl !== undefined && hasUrlCredentials(rawBaseUrl)) {
+    // Deliberately does not echo the URL: it contains the credentials.
+    throw new Error(
+      'Invalid base URL: it contains embedded credentials ("user:password@host"), which are not supported and would leak into logs. Remove them from the base URL (PREFLIGHT_BASE_URL) and pass the key with PREFLIGHT_API_KEY instead.',
+    );
+  }
+
   const baseUrl = rawBaseUrl ? rawBaseUrl.replace(/\/+$/, '') : undefined;
   if (!baseUrl) {
     throw new Error(
