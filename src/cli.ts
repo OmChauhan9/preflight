@@ -885,6 +885,14 @@ export async function runCli(
             redactSecrets(formatBenchReport(report, envSecrets), envSecrets),
           );
         }
+        if (report.metrics.totalCases === 0) {
+          // Nothing ran: a "successful" empty benchmark is a mistake (usually a filter
+          // that matches no case), not a result.
+          io.stderr(
+            'Error: No benchmark cases matched the given filters; nothing was run.',
+          );
+          return 1;
+        }
         return report.metrics.errors > 0 ? 1 : 0;
       }
     }

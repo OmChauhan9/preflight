@@ -80,6 +80,88 @@ function makeBenchReport(meta: BenchClientMeta): BenchReport {
   };
 }
 
+describe('[S1] bench exit codes and messages for runs that wrote nothing', () => {
+  function reportWith(
+    meta: BenchClientMeta,
+    overrides: Partial<BenchReport['metrics']>,
+    extra: Partial<BenchReport> = {},
+  ): BenchReport {
+    const base = makeBenchReport(meta);
+    return { ...base, metrics: { ...base.metrics, ...overrides }, ...extra };
+  }
+
+  it('exits 1 and explains when zero cases matched the filters', async () => {
+    const captured = createCapturedIo();
+    const code = await runCli(['bench', '--status', 'pass', '--out', 'out'], captured.io, {
+      cwd: '/repo',
+      env: {},
+      createClient: (opts) => createFakeClient(opts),
+      runBenchFn: (_options, _client, meta) =>
+        Promise.resolve(
+          reportWith(
+            meta,
+            { totalCases: 0, failedCases: 0, passingCases: 0, caught: 0, commandCaught: 0, targetCaught: 0 },
+            { outputNotWritten: 'summary.md and results.json were not written: no benchmark cases matched the given filters' },
+          ),
+        ),
+    });
+
+    expect(code).toBe(1);
+    expect(captured.stderr.join('\n')).toMatch(/No benchmark cases matched/);
+    expect(captured.stdout.join('\n')).toContain('Output not written');
+  });
+
+  it('exits 1 on zero matched cases even without --out, and keeps --json parseable', async () => {
+    const captured = createCapturedIo();
+    const code = await runCli(['bench', '--json'], captured.io, {
+      cwd: '/repo',
+      env: {},
+      createClient: (opts) => createFakeClient(opts),
+      runBenchFn: (_options, _client, meta) =>
+        Promise.resolve(reportWith(meta, { totalCases: 0, failedCases: 0, passingCases: 0 })),
+    });
+
+    expect(code).toBe(1);
+    expect(captured.stderr.join('\n')).toMatch(/No benchmark cases matched/);
+    const parsed = JSON.parse(captured.stdout.join('\n')) as BenchReport;
+    expect(parsed.metrics.totalCases).toBe(0);
+  });
+
+  it('prints why nothing was written and exits 1 when a case errored', async () => {
+    const captured = createCapturedIo();
+    const code = await runCli(['bench', '--out', 'out'], captured.io, {
+      cwd: '/repo',
+      env: {},
+      createClient: (opts) => createFakeClient(opts),
+      runBenchFn: (_options, _client, meta) =>
+        Promise.resolve(
+          reportWith(
+            meta,
+            { errors: 1 },
+            { outputNotWritten: 'summary.md and results.json were not written: 1 of 2 cases errored' },
+          ),
+        ),
+    });
+
+    expect(code).toBe(1);
+    expect(captured.stdout.join('\n')).toContain(
+      'Output not written: summary.md and results.json were not written: 1 of 2 cases errored',
+    );
+  });
+
+  it('still exits 0 for a clean run', async () => {
+    const captured = createCapturedIo();
+    const code = await runCli(['bench'], captured.io, {
+      cwd: '/repo',
+      env: {},
+      createClient: (opts) => createFakeClient(opts),
+      runBenchFn: (_options, _client, meta) => Promise.resolve(makeBenchReport(meta)),
+    });
+    expect(code).toBe(0);
+    expect(captured.stderr).toEqual([]);
+  });
+});
+
 describe('[S6] bench --language is validated like --status', () => {
   it.each(['rust', 'go', 'ruby', 'js', 'py', 'java script'])(
     'rejects --language %s without running the benchmark',

@@ -1247,13 +1247,40 @@ describe('preflight CLI validation and secret redaction', () => {
           model: 'local-coder',
           baseUrl: `https://proxy.example.com/v1?x=${customSecret}`,
           chatCompletion: () =>
-            Promise.reject(new Error(`Upstream blew up with ${customSecret}`)),
+            Promise.resolve({
+              raw: {
+                id: 'chatcmpl-cli-bench',
+                model: 'local-coder',
+                choices: [
+                  {
+                    index: 0,
+                    message: {
+                      role: 'assistant',
+                      content: JSON.stringify({
+                        likely_failures: [],
+                        affected_jobs: ['test'],
+                        commands: ['npm run test-ci'],
+                        notes: 'ok',
+                      }),
+                    },
+                    finish_reason: 'stop',
+                  },
+                ],
+                usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+                time_info: null,
+              },
+              usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+              time_info: null,
+              wallTimeMs: 5,
+              status: 200,
+            }),
         }),
         runBenchFn: runBench,
       },
     );
 
-    expect(code).toBe(1);
+    // Only a run without errors writes files ([S1]); the base URL carries the secret.
+    expect(code).toBe(0);
     const summaryDisk = readFileSync(path.join(outDir, 'summary.md'), 'utf8');
     const resultsDisk = readFileSync(path.join(outDir, 'results.json'), 'utf8');
     expect(summaryDisk).not.toContain(customSecret);

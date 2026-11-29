@@ -145,4 +145,9 @@ export interface BenchReport {
   metrics: BenchSummaryMetrics;
   cases: BenchCaseResult[];
   writtenFiles?: BenchWrittenFiles;
+  /**
+   * Set (instead of `writtenFiles`) when `outDir` was requested but summary.md and
+   * results.json were deliberately not written because the run was not trustworthy.
+   */
+  outputNotWritten?: string;
 }

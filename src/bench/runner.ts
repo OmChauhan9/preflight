@@ -265,17 +265,31 @@ export async function runBench(
   };
 
   if (options.outDir !== undefined && options.outDir.trim().length > 0) {
-    const resolvedOutDir = path.resolve(options.cwd, options.outDir);
-    mkdirSync(resolvedOutDir, { recursive: true });
-    const summaryPath = path.join(resolvedOutDir, 'summary.md');
-    const resultsPath = path.join(resolvedOutDir, 'results.json');
+    // A run that matched nothing or hit errors must never replace results that may have
+    // been committed from a good run, so the output files are only written when every
+    // case produced a real result.
+    const skipReason =
+      results.length === 0
+        ? 'no benchmark cases matched the given filters'
+        : metrics.errors > 0
+          ? `${metrics.errors} of ${results.length} ${results.length === 1 ? 'case' : 'cases'} errored`
+          : null;
 
-    const summaryMarkdown = `${redactSecrets(renderBenchSummaryMarkdown(report, secrets), secrets)}\n`;
-    const resultsJson = serializeRedactedReportJson(report, secrets);
+    if (skipReason !== null) {
+      report.outputNotWritten = `summary.md and results.json were not written: ${skipReason}`;
+    } else {
+      const resolvedOutDir = path.resolve(options.cwd, options.outDir);
+      mkdirSync(resolvedOutDir, { recursive: true });
+      const summaryPath = path.join(resolvedOutDir, 'summary.md');
+      const resultsPath = path.join(resolvedOutDir, 'results.json');
 
-    writeFileSync(summaryPath, summaryMarkdown, 'utf8');
-    writeFileSync(resultsPath, resultsJson, 'utf8');
-    report.writtenFiles = { summaryPath, resultsPath };
+      const summaryMarkdown = `${redactSecrets(renderBenchSummaryMarkdown(report, secrets), secrets)}\n`;
+      const resultsJson = serializeRedactedReportJson(report, secrets);
+
+      writeFileSync(summaryPath, summaryMarkdown, 'utf8');
+      writeFileSync(resultsPath, resultsJson, 'utf8');
+      report.writtenFiles = { summaryPath, resultsPath };
+    }
   }
 
   return report;

@@ -155,6 +155,10 @@ export function formatBenchReport(
     );
   }
 
+  if (report.outputNotWritten !== undefined) {
+    lines.push('', `Output not written: ${redactSecrets(report.outputNotWritten, secrets)}`);
+  }
+
   lines.push(
     '',
     'Note: mode=triage evaluates static Think predictions + workflow allowlist validation (distinct from local repo checkout execution).',
