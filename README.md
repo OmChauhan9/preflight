@@ -18,7 +18,7 @@ AI coding agents and developers iterate in seconds, push a branch or open a pull
 > **An LLM decides *what* to check from your `git diff`, import graph, and `.github/workflows/*.yml`; real allowlisted scoped CI commands decide pass or fail via actual subprocess exit codes. Preflight never claims "CI will pass" — only "these checks passed" or "these checks failed".**
 
 - **LLM for triage & diagnosis only:** The model maps a diff and workflow definition to the highest-signal subset of checks, or diagnoses a failure log.
-- **Strict workflow-derived allowlist (`shell: false`):** Every command proposed by the model must match a tool and subcommand already defined in `.github/workflows/*.yml` (only narrowing scope to safe repository-relative file paths; test-name filter flags only when CI already uses them). Unapproved binaries, shell chaining, redirection, dangerous flags, or path traversal are refused without execution and logged.
+- **Strict workflow-derived allowlist (`shell: false`):** Every command proposed by the model must match a tool and subcommand already defined in `.github/workflows/*.yml` (only narrowing scope to safe repository-relative file paths and a few non-filtering selection flags (e.g. pytest `-m`/`--lf`/node IDs, jest `--testPathPattern`/`--findRelatedTests`); test-name filter flags only when CI already uses them). Unapproved binaries, shell chaining, redirection, dangerous flags, or path traversal are refused without execution and logged.
 - **100% exit-code-driven verdicts:** Every pass/fail result maps 1:1 to a real subprocess exit code executed in your working tree — or reports `no_checks_run` (`"no allowlisted checks were executed"`) rather than a pass when no allowlisted checks were executed (none proposed, or all refused). `no_checks_run` exits `0`, even when files changed, so empty diffs or repos without workflows do not block pushes.
 
 ---
@@ -52,7 +52,9 @@ AI coding agents and developers iterate in seconds, push a branch or open a pull
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ 3. VERIFY (Plain Code — Safe Subprocess Execution, shell: false)        │
 │    • Enforce workflow-derived command allowlist (same tool + subcommand,│
-│      narrower safe file paths only)                                     │
+│      narrower safe file paths and a few non-filtering selection flags,  │
+│      e.g. pytest -m / --lf / node IDs, jest --testPathPattern /         │
+│      --findRelatedTests)                                                │
 │    • Refuse & log any unapproved command, flag, or shell metacharacter  │
 │    • Run approved commands with per-command timeouts (default 60s)      │
 │    • Verdict from real exit codes ("these checks passed / failed" or    │
@@ -76,11 +78,7 @@ AI coding agents and developers iterate in seconds, push a branch or open a pull
 
 Preflight uses a single provider-agnostic `OpenAICompatibleClient` (`POST {baseUrl}/chat/completions`). By default it connects to **local Ollama** (`http://localhost:11434/v1`) with **`qwen2.5-coder:7b`**, requiring **no API key and $0** to run. Switch providers at any time via `--provider <preset>`, `PREFLIGHT_PROVIDER`, `~/.config/preflight/.env`, or an explicit `--env-file <path>`.
 
-To create the auto-loaded env file, copy the repository's `.env.example` template from your Preflight checkout, then edit it to set your provider and key:
-
-```bash
-mkdir -p ~/.config/preflight && cp .env.example ~/.config/preflight/.env
-```
+To create `~/.config/preflight/.env`, see the env-file step after cloning in [Prerequisites & Installation](#1-prerequisites--installation).
 
 | Preset (`--provider`) | Default Base URL | Default Model (`--model`) | Auth Env Var | Cost / Tier Notes |
 | :--- | :--- | :--- | :--- | :--- |
@@ -118,6 +116,12 @@ cd preflight
 npm install
 npm run build
 npm link
+```
+
+To use a cloud provider, create the auto-loaded env file from the checkout's `.env.example` template (still inside the `preflight` directory), then edit it to set your provider and key:
+
+```bash
+mkdir -p ~/.config/preflight && cp .env.example ~/.config/preflight/.env
 ```
 
 Verify the CLI is available:
@@ -214,6 +218,7 @@ Passing `--json` emits a secret-redacted JSON payload tailored for AI coding age
   - `preflight explain`: exits `0` on valid diagnosis output; exits `1` on CLI, log-loading, validation, or runtime errors.
   - `preflight init --hook`: exits `0` on `installed`, `updated`, or `already_installed`; exits `1` if not inside a git repo or if a custom `pre-push` hook exists without `--force`.
   - `preflight bench`: exits `0` when `metrics.errors === 0`; exits `1` when any benchmark case errors or a CLI error occurs.
+  - Exception for all commands: if the `--env-file` path does not exist, Node itself exits `9` before Preflight starts.
 
 *Illustrative `preflight check --json` format example (schema illustration only — not a live benchmark run):*
 
@@ -374,7 +379,7 @@ Target Hit (22/25) can't be re-scored from the committed results.json, which sto
 
 **Honest Interpretation:**
 
-- **Exact CI wrapper vs. scoped test runner (`unit_test`):** Exact failing CI command matches occurred on `3 / 13` `unit_test` cases (`fail-02`, `fail-09`, `fail-16`). On all 10 remaining `unit_test` cases (`fail-01`, `fail-03`, `fail-06`, `fail-07`, `fail-10`, `fail-15`, `fail-19`, `fail-21`, `fail-23`, `fail-24`), the model selected a scoped underlying test runner allowlisted by the bench table (e.g., `npm test test/app.listRoutes.js`, `pnpm test`, `pytest tests/sansio/test_accept_mimetype_cases.py`, `pytest tests/test_source_cli.py`) rather than the repository's CI wrapper (`npm run test-ci`, `nub run test`, `uv run ... tox run`, `make test`).
+- **CI command vs. other scoped test runner (`unit_test`):** Allowlisted commands matching (or scoped from) the failing CI command occurred on `3 / 13` `unit_test` cases (`fail-02`, `fail-09`, `fail-16`). On all 10 remaining `unit_test` cases (`fail-01`, `fail-03`, `fail-06`, `fail-07`, `fail-10`, `fail-15`, `fail-19`, `fail-21`, `fail-23`, `fail-24`), the model selected a scoped underlying test runner allowlisted by the bench table (e.g., `npm test test/app.listRoutes.js`, `pnpm test`, `pytest tests/sansio/test_accept_mimetype_cases.py`, `pytest tests/test_source_cli.py`) rather than the repository's CI wrapper (`npm run test-ci`, `nub run test`, `uv run ... tox run`, `make test`).
 - **Why static-triage false alarms are `10 / 10` (`100.0%`):** Without diff hunks or local command execution, the static triage call sees only changed file paths and baseline CI commands, so it conservatively emits affected test/lint targets (`likely_failures.length > 0`) on every passing PR. This directly underscores Preflight's [Core Trust Invariant](#core-trust-invariant): real pass/fail verdicts must come 100% from executed subprocess exit codes, never LLM triage predictions alone.
 - **Allowlist enforcement (`3` refusals, `0` errors):** Across 35 cases, Stage 3 refused 3 unapproved proposals (`fail-08`, `fail-21`, `pass-03`) with zero runtime or schema errors.
 
@@ -392,7 +397,7 @@ Target Hit (22/25) can't be re-scored from the committed results.json, which sto
 Planned capabilities not yet implemented in `v0.1.0`:
 
 1. **Deterministic Zero-LLM Planner (`--no-llm`), `--dry-run`, and `--strict` Fail-Closed Mode:** A static, 0-token command planner derived from changed files, import-graph affected tests, and `.github/workflows/*.yml` (also enabling LLM-vs-static baseline benchmarking on the 35-PR corpus), a `--dry-run` allowlist preview without subprocess execution, and a `--strict` flag that exits non-zero when files changed but `no_checks_run` occurred.
-2. **`package.json` Script-Aware Allowlist & `preflight allowlist` Audit Command:** Safe static resolution of simple single-command `package.json` scripts so tool-specific guards (e.g., `tsc` exact-match-only) apply across `npm run <script> -- ...` pass-through arguments, paired with a CLI command to inspect extracted workflow rules and explain allow/refuse decisions.
+2. **`package.json` Script-Aware Allowlist & `preflight allowlist` Audit Command:** Safe static resolution of simple single-command `package.json` scripts so other tools' flag guards apply across `npm run <script> -- ...` pass-through arguments, paired with a CLI command to inspect extracted workflow rules and explain allow/refuse decisions.
 3. **Content-Addressed Local Verification Cache (`~/.cache/preflight/`):** SHA-256 input fingerprinting over changed files, transitive import-graph files, configs/lockfiles, and workflows so repeated agent and `pre-push` checks on an unchanged tree can skip redundant LLM and subprocess work (with `--no-cache` opt-out and secret-redacted storage outside the repo).
 
 ---

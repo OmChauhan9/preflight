@@ -64,7 +64,7 @@ Executing shell commands proposed by an LLM in a developer's working tree carrie
    - Deterministic code in `Verify` runs real allowlisted commands and uses **only their subprocess exit codes** to decide pass/fail.
 2. **Strict Workflow-Derived Command Allowlist:**
    - During `Gather`, Preflight parses `.github/workflows/*.yml` to extract the repository's canonical CI commands.
-   - A command proposed by `Think` is permitted **only** if it matches the same tool and subcommand as a command defined in `.github/workflows/*.yml` (e.g., `npx vitest run`, `npx mocha`, `pytest`, `npm run typecheck`, `npm run lint`, `ruff check`) and only narrows execution scope using safe relative file paths (test-name filter flags only when the CI command already uses them). `tsc` and `vue-tsc` are exact-match-only (no file-scoped type checks).
+   - A command proposed by `Think` is permitted **only** if it matches the same tool and subcommand as a command defined in `.github/workflows/*.yml` (e.g., `npx vitest run`, `npx mocha`, `pytest`, `npm run typecheck`, `npm run lint`, `ruff check`) and only narrows execution scope using safe relative file paths and a few non-filtering selection flags (e.g. pytest `-m`/`--lf`/node IDs, jest `--testPathPattern`/`--findRelatedTests`) (test-name filter flags only when the CI command already uses them). `tsc`, `vue-tsc` and package scripts that run them are exact-match-only (no file-scoped type checks).
    - Any command containing shell metacharacters/chaining (`;`, `&&`, `||`, `|`, `` ` ``, `$()`, `>`, `<`), path traversal (`..`), or unapproved executables is **refused and logged**.
 3. **Timeouts & Honest Verdict Language:**
    - Every executed command is subject to a strict per-command timeout.
