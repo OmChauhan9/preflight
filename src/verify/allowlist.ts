@@ -1724,6 +1724,100 @@ function combineRelativeWorkingDirectory(
   return normalized;
 }
 
+type BaselineSegmentAnalysis =
+  | { kind: 'command'; tokens: string[] }
+  | { kind: 'ignore' }
+  | { kind: 'cd'; workingDirectory: string | undefined }
+  | { kind: 'stop' };
+
+const CD_WORD_IN_SEGMENT_RE = /(?:^|\s)(?:cd|pushd|popd)(?:\s|$)/;
+const CD_WORD_IN_RAW_COMMAND_RE = /(?:^|[\s;&|])(?:cd|pushd|popd)(?=$|[\s;&|])/g;
+const QUOTED_TEXT_RE = /'[^']*'|"(?:[^"\\]|\\.)*"/g;
+
+/**
+ * Classifies one `&&`-separated segment of a workflow command. `stop` means a directory
+ * change we cannot model (unsafe `cd`, `pushd`, `popd`): nothing after it in the same
+ * shell may be trusted to run where we think it does.
+ */
+function analyzeBaselineSegment(
+  segment: string,
+  currentWorkingDir: string | undefined,
+): BaselineSegmentAnalysis {
+  const tokenized = tokenizeCommand(segment);
+  if (!tokenized.ok) {
+    return CD_WORD_IN_SEGMENT_RE.test(segment) ? { kind: 'stop' } : { kind: 'ignore' };
+  }
+  const envFree = stripLeadingEnvTokens(tokenized.tokens);
+  const head = envFree[0];
+  if (head === undefined) {
+    return { kind: 'ignore' };
+  }
+
+  if (head === 'cd') {
+    const cdParsed = parseCdTarget(envFree);
+    if (!cdParsed.ok) {
+      return { kind: 'stop' };
+    }
+    const combined = combineRelativeWorkingDirectory(currentWorkingDir, cdParsed.dir);
+    if (combined === null) {
+      return { kind: 'stop' };
+    }
+    return { kind: 'cd', workingDirectory: combined === '.' ? undefined : combined };
+  }
+
+  if (head === 'pushd' || head === 'popd') {
+    return { kind: 'stop' };
+  }
+
+  if (SHELL_BUILTINS.has(head)) {
+    return { kind: 'ignore' };
+  }
+
+  return { kind: 'command', tokens: envFree };
+}
+
+function countCdWords(text: string): number {
+  return (text.replace(QUOTED_TEXT_RE, ' ').match(CD_WORD_IN_RAW_COMMAND_RE) ?? []).length;
+}
+
+export type WorkingDirectoryAfter =
+  | { ok: true; workingDirectory: string | undefined }
+  | { ok: false };
+
+/**
+ * Computes the working directory a shell is left in after running `command`, starting
+ * from `startDir` (undefined = repository root). Used to carry `cd` across the lines of a
+ * single `run:` block. Returns `ok: false` when the directory cannot be determined
+ * safely, in which case the caller must not trust any later line of the same block.
+ */
+export function workingDirectoryAfterCommand(
+  command: string,
+  startDir: string | undefined,
+): WorkingDirectoryAfter {
+  let currentDir = startDir;
+  let handledCdWords = 0;
+
+  for (const segment of splitBaselineSegments(command)) {
+    const analysis = analyzeBaselineSegment(segment, currentDir);
+    if (analysis.kind === 'stop') {
+      return { ok: false };
+    }
+    if (analysis.kind === 'cd') {
+      handledCdWords += 1;
+      currentDir = analysis.workingDirectory;
+    }
+  }
+
+  // splitBaselineSegments stops reading a line at `;`, `|`, `>` or `<`. A cd/pushd/popd
+  // hiding behind one of those (or inside `{ }`, `if`, ...) is invisible above, so its
+  // presence anywhere in the raw command means we cannot know where the shell ends up.
+  if (countCdWords(command) !== handledCdWords) {
+    return { ok: false };
+  }
+
+  return { ok: true, workingDirectory: currentDir };
+}
+
 function parseWorkflowBaselines(
   workflowCommands: readonly VerifyWorkflowCommand[],
 ): ParsedBaseline[] {
@@ -1734,43 +1828,19 @@ function parseWorkflowBaselines(
     let currentWorkingDir: string | undefined = wf.workingDirectory;
 
     for (const segment of segments) {
-      const tokenized = tokenizeCommand(segment);
-      if (!tokenized.ok) {
-        if (/(?:^|\s)(?:cd|pushd|popd)(?:\s|$)/.test(segment)) {
-          break;
-        }
-        continue;
-      }
-      const envFree = stripLeadingEnvTokens(tokenized.tokens);
-      const head = envFree[0];
-      if (head === undefined) {
-        continue;
-      }
-
-      if (head === 'cd') {
-        const cdParsed = parseCdTarget(envFree);
-        if (!cdParsed.ok) {
-          break;
-        }
-        const combined = combineRelativeWorkingDirectory(
-          currentWorkingDir,
-          cdParsed.dir,
-        );
-        if (combined === null) {
-          break;
-        }
-        currentWorkingDir = combined === '.' ? undefined : combined;
-        continue;
-      }
-
-      if (head === 'pushd' || head === 'popd') {
+      const analysis = analyzeBaselineSegment(segment, currentWorkingDir);
+      if (analysis.kind === 'stop') {
         break;
       }
-
-      if (SHELL_BUILTINS.has(head)) {
+      if (analysis.kind === 'ignore') {
+        continue;
+      }
+      if (analysis.kind === 'cd') {
+        currentWorkingDir = analysis.workingDirectory;
         continue;
       }
 
+      const envFree = analysis.tokens;
       const parsed = parseCommandSignature(envFree);
       if (parsed.signature.length === 0) {
         continue;

@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { workingDirectoryAfterCommand } from '../verify/allowlist.js';
 import type { WorkflowCommand } from './types.js';
 
 interface ParsedKeyValue {
@@ -595,6 +596,12 @@ export function parseWorkflowYaml(file: string, content: string): WorkflowComman
       currentStep.workingDirectory ?? jobWorkingDir ?? workflowDefaultWorkingDir;
 
     for (const block of currentStep.runBlocks) {
+      // A run block is one shell: a `cd` on one line applies to the lines after it.
+      let blockWorkingDir =
+        effectiveWorkingDir !== undefined && effectiveWorkingDir.length > 0
+          ? effectiveWorkingDir
+          : undefined;
+
       for (const command of splitShellCommands(block)) {
         const entry: WorkflowCommand = {
           file,
@@ -604,10 +611,18 @@ export function parseWorkflowYaml(file: string, content: string): WorkflowComman
         if (currentStep.stepName !== undefined && currentStep.stepName.length > 0) {
           entry.stepName = currentStep.stepName;
         }
-        if (effectiveWorkingDir !== undefined && effectiveWorkingDir.length > 0) {
-          entry.workingDirectory = effectiveWorkingDir;
+        if (blockWorkingDir !== undefined) {
+          entry.workingDirectory = blockWorkingDir;
         }
         results.push(entry);
+
+        const after = workingDirectoryAfterCommand(command, blockWorkingDir);
+        if (!after.ok) {
+          // Unsafe or unknown directory change: later lines would run somewhere we
+          // cannot model, so none of them may become allowlisted commands.
+          break;
+        }
+        blockWorkingDir = after.workingDirectory;
       }
     }
 
