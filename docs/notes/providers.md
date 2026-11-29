@@ -147,7 +147,7 @@ While OpenAI supports `response_format: { type: "json_schema" }` and function ca
 Per [ADR-007](../DECISIONS.md#adr-007-rate-limit-protection-secret-redaction--single-flight-execution):
 
 1. **Single-Flight Queue (`concurrency = 1`):** `OpenAICompatibleClient` serializes requests through a process-wide FIFO queue so local Ollama instances and cloud free tiers are never overwhelmed by parallel requests.
-2. **HTTP 429 `Retry-After` Parsing:** When an endpoint returns HTTP `429 Too Many Requests`, the client checks the standard `Retry-After` response header (supporting both integer/float seconds and HTTP-date timestamps per [MDN `Retry-After` Specification](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Retry-After)) and falls back to bounded exponential backoff with random jitter.
+2. **HTTP 429 / 503 `Retry-After` Parsing:** When an endpoint returns transient HTTP `429 Too Many Requests` or `503 Service Unavailable`, the client checks the standard `Retry-After` response header (supporting both integer/float seconds and HTTP-date / ISO-8601 timestamps per [MDN `Retry-After` Specification](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Retry-After)), honors delays up to `60s` (bounded by remaining request timeout), and falls back to bounded exponential backoff with random jitter capped at `10s`.
 3. **Secret Redaction:** Any error message or debug string passes through a redaction filter that replaces the configured API key and `Bearer <token>` values with `[REDACTED]`.
 
 ### 3.3 Throughput (`tok/s`) & Wall-Clock Telemetry

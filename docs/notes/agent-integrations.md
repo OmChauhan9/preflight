@@ -109,7 +109,7 @@ preflight explain <ci-log-url-or-path> --json
 
 ## 4. Optional Git `pre-push` Hook (`preflight init --hook`)
 
-In addition to agent skills, Preflight provides the `preflight init --hook` command (supporting `--force` to replace an existing custom hook and `--json` for structured output), which installs an executable Preflight-managed Git `pre-push` hook at `.git/hooks/pre-push` (resolving `.git` directories as well as `gitdir:`/`commondir` pointers in linked worktrees and submodules).
+In addition to agent skills, Preflight provides the `preflight init --hook` command (supporting `--force` to replace an existing custom hook and `--json` for structured output), which installs an executable Preflight-managed Git `pre-push` hook — honoring `git config core.hooksPath` when set (e.g., Husky/Lefthook) and otherwise falling back to `.git/hooks/pre-push` (resolving `.git` directories as well as `gitdir:`/`commondir` pointers in linked worktrees and submodules).
 
 ### How Git Invokes `.git/hooks/pre-push`
 

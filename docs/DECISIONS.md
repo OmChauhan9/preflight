@@ -88,15 +88,15 @@ Local models running on consumer hardware (such as Ollama with `qwen2.5-coder:7b
 
 ### Decision
 
-1. **Input Token Cap (`<= 20,000` estimated context tokens):**
-   - `Gather` enforces a hard budget of `<= 20,000` estimated context tokens (`chars / 4`, `~20K` prompt tokens) per LLM request.
+1. **Input Context Budget (`<= 20,000` estimated tokens for gathered context body):**
+   - `Gather` enforces a hard budget of `<= 20,000` estimated tokens (`80,000` chars via `chars / 4`) on the gathered context body (`budgetedContext`), with compact system/header prompt framing added by `Think` (plus error-feedback retry messages if attempt 2 runs).
    - Context is assembled and trimmed in deterministic 5-tier priority order (plus an optional `recent_ci_log` section placed right after `git diff` when `--log` is passed):
      1. `(1) git diff` (unified diff hunks for modified files, plus optional `recent_ci_log`)
      2. `(2) CI commands` (parsed `.github/workflows/*.yml` jobs and commands)
      3. `(3) changed files' tests` (test files importing changed modules via the static import graph)
      4. `(4) changed files` (full or surrounding source context of modified files)
      5. `(5) neighbors` (adjacent modules in the local import graph)
-   - Trimming proceeds in **reverse priority order** (dropping `(5) neighbors` first, then `(4) changed files`, `(3) changed files' tests`, etc.) to stay within `<= 20,000` estimated context tokens (reserving bounded tail space for `recent_ci_log` and `ci_commands` when an oversized diff overflows). (When running `preflight explain`, the failing CI log excerpt is included alongside the high-priority diff and workflow commands.)
+   - Trimming proceeds in **reverse priority order** (dropping `(5) neighbors` first, then `(4) changed files`, `(3) changed files' tests`, etc.) to stay within `<= 20,000` estimated tokens for the gathered context body (reserving bounded tail space for `recent_ci_log` and `ci_commands` when an oversized diff overflows). (When running `preflight explain`, the failing CI log excerpt is included alongside the high-priority diff and workflow commands.)
 2. **Low `max_completion_tokens` (`~1,500`):**
    - Requests explicitly cap completion output at `~1,500` tokens (`<= 2,000`) so responses stay compact and pre-charged token quotas are preserved.
 3. **Reasoning Off by Default (`--think` Opt-In):**
@@ -104,7 +104,7 @@ Local models running on consumer hardware (such as Ollama with `qwen2.5-coder:7b
 
 ### Consequences
 
-- Predictable per-request token footprint (`<= 21.5K` total tokens worst-case), running fast on local laptops via Ollama while avoiding HTTP 429 rate-limit exhaustion on cloud free tiers.
+- Predictable, bounded per-request token footprint (`<= 20K` gathered context body + compact prompt header + `1,500` max completion tokens), running fast on local laptops via Ollama while avoiding HTTP 429 rate-limit exhaustion on cloud free tiers.
 
 ---
 
@@ -203,8 +203,8 @@ Local inference servers (such as Ollama on a single GPU/CPU) thrash memory if hi
 
 1. **Single-Flight Request Queue (`concurrency = 1`):**
    - All `OpenAICompatibleClient` calls execute through a process-wide single-flight FIFO mutex queue so only one LLM inference request is in flight at any time.
-2. **HTTP 429 Backoff with `Retry-After`:**
-   - On HTTP `429`, the HTTP client inspects the `Retry-After` response header (in delta-seconds or HTTP-date) when present, falling back to bounded exponential backoff with random jitter before retrying.
+2. **HTTP 429 / 503 Backoff with `Retry-After`:**
+   - On transient HTTP `429` (rate limit) and `503` (service unavailable) responses, the HTTP client inspects the `Retry-After` response header (delta-seconds or HTTP-date / ISO-8601) and honors delays up to `60s` (bounded by remaining request timeout), falling back to bounded exponential backoff with random jitter capped at `10s` before retrying (up to 3 retries by default).
 3. **Secret Redaction & Env Isolation:**
    - API keys are read strictly from exported environment variables, `~/.config/preflight/.env`, or an explicit `--env-file <path>` (`PREFLIGHT_API_KEY`, `OLLAMA_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `CEREBRAS_API_KEY`) — repo-local `.env` files are not auto-loaded, custom `PREFLIGHT_BASE_URL` overrides never silently pair with a preset's provider key, child CI subprocesses have LLM API keys stripped, and all errors, terminal output, `--json`, and `--out` benchmark artifacts scrub `Authorization` headers and key values to `[REDACTED]`.
 

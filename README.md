@@ -2,6 +2,7 @@
 
 **Local-first, $0 CI pre-checks and failure diagnosis for developers and AI coding agents.**
 
+[![CI](https://github.com/OmChauhan9/preflight/actions/workflows/ci.yml/badge.svg)](https://github.com/OmChauhan9/preflight/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js >= 22](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](https://nodejs.org/)
 [![Default Provider: Ollama ($0 Local)](https://img.shields.io/badge/default%20LLM-Ollama%20(%240%20local)-orange.svg)](https://ollama.com/)
@@ -18,7 +19,7 @@ AI coding agents and developers iterate in seconds, push a branch or open a pull
 
 - **LLM for triage & diagnosis only:** The model maps a diff and workflow definition to the highest-signal subset of checks, or diagnoses a failure log.
 - **Strict workflow-derived allowlist (`shell: false`):** Every command proposed by the model must match a tool and subcommand already defined in `.github/workflows/*.yml` (only narrowing scope to safe repository-relative file paths or test filters). Unapproved binaries, shell chaining, redirection, dangerous flags, or path traversal are refused without execution and logged.
-- **100% exit-code-driven verdicts:** Every pass/fail result maps 1:1 to a real subprocess exit code executed in your working tree — or fails closed with `no_checks_run` (`"no allowlisted checks were executed"`) when no valid CI workflow commands exist.
+- **100% exit-code-driven verdicts:** Every pass/fail result maps 1:1 to a real subprocess exit code executed in your working tree — or reports `no_checks_run` (`"no allowlisted checks were executed"`) rather than a false pass when no valid CI workflow commands run (exiting `0` so empty diffs or repos without workflows do not block pushes).
 
 ---
 
@@ -31,7 +32,7 @@ AI coding agents and developers iterate in seconds, push a branch or open a pull
 │    • Static import graph (JS/TS & Python) → transitively affected tests │
 │    • Parsed .github/workflows/*.yml jobs & canonical run commands       │
 │    • Deterministic 5-tier priority trimming to <= 20,000 estimated      │
-│      context tokens (chars / 4, ~20K prompt tokens):                    │
+│      context tokens (gathered body, chars / 4):                         │
 │      (1) git diff (+ optional recent_ci_log) → (2) CI commands →        │
 │      (3) changed files' tests → (4) changed files → (5) neighbors       │
 └───────────────────────────────────┬─────────────────────────────────────┘
@@ -41,7 +42,7 @@ AI coding agents and developers iterate in seconds, push a branch or open a pull
 │ 2. THINK (Single LLM Call via OpenAICompatibleClient)                   │
 │    • Default: local Ollama (qwen2.5-coder:7b, $0, no API key needed)    │
 │    • Or any preset: groq, gemini, openrouter, openai, cerebras, custom  │
-│    • Input: <= 20,000 est. context tokens (~20K) | max_completion: 1,500│
+│    • Context body: <= 20,000 est. tokens (+ prompt header) | out: 1,500 │
 │    • Reasoning: off by default (opt-in via --think)                     │
 │    • Plain-text JSON contract validated against schema + at most 1 retry│
 │      { likely_failures[], affected_jobs[], commands[], notes }          │
@@ -55,7 +56,7 @@ AI coding agents and developers iterate in seconds, push a branch or open a pull
 │    • Refuse & log any unapproved command, flag, or shell metacharacter  │
 │    • Run approved commands with per-command timeouts (default 60s)      │
 │    • Verdict from real exit codes ("these checks passed / failed" or    │
-│      fail-closed "no allowlisted checks were executed")                 │
+│      explicit "no allowlisted checks were executed" — never false pass) │
 │    • Render Speed & Telemetry Panel (tokens, tok/s, stage wall times)   │
 └─────────────────────────────────────────────────────────────────────────┘
 
@@ -269,9 +270,9 @@ Preflight treats LLM output, repository diffs, and CI logs as untrusted input:
 - **Metacharacter, chaining, redirection, argfile & path-traversal blocking:** Refuses `;`, `&&`, `||`, `|`, `` ` ``, `$(...)`, `${...}`, `>`, `<`, newlines/NUL bytes, inline `KEY=VAL` env assignments, `@args.txt` argfiles, and `..` path traversal — including URI schemes (`file:`, `http://`, etc.), colon/pytest-node external paths, Windows drive letters, comma-delimited arguments, and multi-equals payloads.
 - **Verbatim baseline flags & binary/target-swap prevention:** Every flag inherited from the matched baseline CI command is **preserved verbatim** (preventing flag stripping such as dropping `--check` or `--strict`); weakening/dangerous flags (such as `--eval`, `--require`, `--config`, `--fix`, `--write`, `--updateSnapshot`, `--exit-zero`) are blocked unless verbatim in CI; Python interpreter binary path swaps (e.g., `/tmp/evil/python -m pytest`) are blocked; and interpreters (`node`, `python`, `sh`, `bash`, etc.), package-manager mutation subcommands, and task runners (`make`, `just`, `rake`, `git`, `curl`, `docker`, etc.) require exact workflow matches.
 - **Env isolation & exfiltration defense:** Repo-local `.env` files in the analyzed repository are **not** auto-loaded (opt in explicitly via `--env-file <path>` or store keys in `~/.config/preflight/.env`); custom `PREFLIGHT_BASE_URL` overrides never silently pair with a preset's provider-specific key (requiring explicit `PREFLIGHT_API_KEY`); and child CI verification subprocesses have LLM API key environment variables stripped before spawn.
-- **Hardened Gather & fail-closed Verify:** Gather diffs against `git merge-base` and blocks symlinks resolving outside the repository root. If `.github/workflows/*.yml` yields no valid CI commands, every proposed command is refused and `Verify` returns `verdict: "no_checks_run"` (`"no allowlisted checks were executed"`) rather than running unverified commands or reporting a false pass.
-- **Secret redaction & rate-limit resilience:** Configured API keys, `Bearer` tokens, `Authorization` headers, and sensitive URL query parameters are scrubbed to `[REDACTED]` across terminal reports, `--json` output, `--out` benchmark artifacts, and errors. `OpenAICompatibleClient` enforces a process-wide single-flight FIFO queue (`concurrency = 1`) and retries transient HTTP `429` (rate limit) and `503` (service unavailable) responses, honoring `Retry-After` headers (delta-seconds or HTTP-date / ISO-8601) with bounded jittered exponential backoff.
-- **Adversarially verified test suite:** Protected by an extensive Vitest unit and adversarial security test suite across 12 test files, including dedicated allowlist, gather, env-isolation, redaction, and injection tests in `test/adversarial.test.ts`.
+- **Hardened Gather & honest `no_checks_run` Verify:** Gather diffs against `git merge-base`, ignores diff-like lines inside `@@` hunk bodies, skips non-POSIX `shell:` workflow steps, and blocks symlinks resolving outside the repository root. If `.github/workflows/*.yml` yields no valid CI commands, every proposed command is refused without execution and `Verify` returns `verdict: "no_checks_run"` (`"no allowlisted checks were executed"`) rather than running unverified commands or reporting a false pass (the CLI exits `0` on `no_checks_run` so empty diffs or repos without workflows do not block pushes).
+- **Secret redaction & rate-limit resilience:** Configured API keys, `Bearer` tokens, `Authorization` headers, and sensitive URL query parameters are scrubbed to `[REDACTED]` across terminal reports, `--json` output, `--out` benchmark artifacts, and errors (preserving JSON delimiters around redacted values). `OpenAICompatibleClient` enforces a process-wide single-flight FIFO queue (`concurrency = 1`) and retries transient HTTP `429` (rate limit) and `503` (service unavailable) responses, honoring `Retry-After` headers (delta-seconds or HTTP-date / ISO-8601) up to `60s` (bounded by remaining request timeout) with jittered exponential backoff capped at `10s`.
+- **Adversarially verified test suite:** Protected by **359 Vitest unit and adversarial security tests across 12 test files**, including dedicated allowlist, gather, env-isolation, redaction, and injection tests in `test/adversarial.test.ts`, verified on every PR by GitHub Actions ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml)).
 
 ---
 
@@ -289,13 +290,13 @@ Preflight ships with a portable [Agent Skills](https://agentskills.io) definitio
 
 ### Optional Git `pre-push` Hook (`preflight init --hook`)
 
-For automatic enforcement on every `git push` — in standard repositories, git worktrees, and submodules — run:
+For automatic enforcement on every `git push` — across standard repositories, custom `git config core.hooksPath` directories (e.g., Husky/Lefthook), git worktrees, and submodules — run:
 
 ```bash
 preflight init --hook
 ```
 
-This installs a Preflight-managed executable `.git/hooks/pre-push` script that runs `preflight check` (falling back to a local `./node_modules/.bin/preflight` install) and aborts pushes on non-zero exit codes. Existing custom hooks are protected unless you pass `--force`, and any push can be bypassed explicitly with `git push --no-verify`.
+This installs a Preflight-managed executable `pre-push` hook (in `core.hooksPath` when configured, otherwise `.git/hooks/pre-push`) that runs `preflight check` (falling back to a local `./node_modules/.bin/preflight` install) and aborts pushes on non-zero exit codes. Existing custom hooks are protected unless you pass `--force`, and any push can be bypassed explicitly with `git push --no-verify`.
 
 See [`docs/agent-setup.md`](./docs/agent-setup.md) and [`docs/notes/agent-integrations.md`](./docs/notes/agent-integrations.md) for full per-agent installation steps and `--json` decision rules.
 
@@ -314,6 +315,19 @@ Preflight includes a curated, hand-verified benchmark corpus of **35 real public
 ### Live Benchmark Results (`gemini / gemini-3.5-flash-lite`, `mode: triage`)
 
 Recorded on `2026-11-26T17:06:10.089Z` via `node dist/cli.js bench --provider gemini --delay 4200 --out bench/results` (Gemini Free Tier, `$0`, `https://generativelanguage.googleapis.com/v1beta/openai`). Full per-case tables and raw telemetry are committed verbatim in [`bench/results/summary.md`](./bench/results/summary.md) and [`bench/results/results.json`](./bench/results/results.json).
+
+- **One-Command Reproduction:**
+  ```bash
+  # Local $0 Ollama (requires `ollama serve` + `ollama pull qwen2.5-coder:7b`)
+  npm run bench -- --out bench/results
+
+  # Reproduce the published $0 Gemini Free Tier run (requires GEMINI_API_KEY)
+  npm run bench -- --provider gemini --delay 4200 --out bench/results
+
+  # Quick single-case smoke check
+  npm run bench -- --provider gemini --case fail-01-express-pr-7531 --json
+  ```
+- **Recorded Benchmark Machine & Runtime:** Apple M3 Pro (11-core CPU, `arm64`), 18 GiB unified memory, macOS `26.5.2` (Darwin `25.5.0`), Node.js `v26.13.0`, npm `11.20.0` (CI verified on `ubuntu-latest` with Node.js `22`).
 
 > **Scope Note (`mode: triage`):** `preflight bench` evaluates static Stage 2 (`Think`) predictions and Stage 3 (`Verify`) workflow-derived command allowlist enforcement from case metadata (`changed_files`, `workflow_file`, baseline CI commands) without leaking ground-truth status, logs, or root-cause labels. This is distinct from local repository checkout and subprocess execution (see [`bench/REPRO.md`](./bench/REPRO.md) for `<1s` local reproductions).
 
@@ -346,15 +360,12 @@ Recorded on `2026-11-26T17:06:10.089Z` via `node dist/cli.js bench --provider ge
 
 ---
 
-## Project Status & Roadmap
+## Current Status (`v0.1.0`)
 
-- [x] **Phase 0 — Groundwork & Open-Source Architecture:** Technical specification ([`docs/SPEC.md`](./docs/SPEC.md)), ADRs ([`docs/DECISIONS.md`](./docs/DECISIONS.md)), provider/agent reference notes, `OpenAICompatibleClient` (7 built-in presets, single-flight queue, HTTP 429 `Retry-After`, secret redaction), 35-PR benchmark corpus, and 2 local `<1s` reproductions.
-- [x] **Phase 1 — Core `Gather → Think → Verify` Pipeline & Telemetry:** Deterministic git diff + JS/TS & Python static import graph + `.github/workflows/*.yml` command parser + 5-tier `<= 20,000` estimated context token (`chars / 4`) budgeter; plain-text JSON Think contract with 1-retry schema validation; workflow-derived allowlist Verify runner with exit-code-only verdicts; Speed & Telemetry panel and `--json` contract.
-- [x] **Phase 2 — `Explain`, Git `pre-push` Hook, Agent Skill & `preflight bench` Runner:** `preflight explain` (local files and GitHub Actions URLs with optional local verification), `preflight init --hook` (worktree/submodule-aware with `--force`), updated `skills/preflight/SKILL.md` + `docs/agent-setup.md`, and sequential `preflight bench` triage evaluation runner (`summary.md` & `results.json` export).
-- [x] **Phase 3 — Adversarial Hardening & Security Audit:** Allowlist hardening against path traversal, flag/target swaps, and shell injection; secret redaction and bounded output capture (299 Vitest tests across 12 test files at Phase 3 completion, expanded further in Phase 5).
-- [x] **Phase 4 — Story, README & Docs Polish:** Authoritative v0.1.0 README, CLI & JSON contract docs, synced technical specification, ADRs, and agent integration guides grounded directly in the codebase.
-- [x] **Phase 5 — Final 3-Reviewer Audit Panel & Remediation:** Independent 3-reviewer code, security, and documentation panel review completed and remediated (env isolation via `~/.config/preflight/.env` / `--env-file`, custom base URL key guard, child-process key stripping, exact-match-only unmodeled tools, verbatim baseline flag preservation, Python binary & `@args.txt` blocking, Gather symlink/merge-base hardening, provider-safe `--think` payload gating, honest `bench` command-catch scoring, and full doc/skill sync).
-- [x] **Live Benchmark Run (`gemini / gemini-3.5-flash-lite`):** Executed `node dist/cli.js bench --provider gemini --delay 4200 --out bench/results` across all 35 curated PRs ($0 Gemini Free Tier, `mode: triage`) and published verified recall, target-hit, static-triage false-alarm, allowlist-refusal, and latency/throughput tables in [`bench/results/summary.md`](./bench/results/summary.md) and [`bench/results/results.json`](./bench/results/results.json) (additional multi-provider and local Ollama comparisons can be run anytime via `preflight bench --out bench/results`).
+- **Pipeline & CLI:** Complete `Gather → Think → Verify`, `Explain`, `init --hook`, and `bench` commands (`npm run bench`) backed by a single provider-agnostic `OpenAICompatibleClient` (7 built-in presets, `$0` local Ollama default).
+- **Security & Correctness:** Workflow-derived `shell: false` allowlist, verbatim baseline flag retention, env isolation (`~/.config/preflight/.env` / `--env-file`), child-process API key stripping, secret redaction, `core.hooksPath` resolution, non-POSIX workflow `shell:` filtering, and Python multiline triple-quote import lexing.
+- **Verification & CI:** **359 Vitest unit and adversarial security tests across 12 test files** passing on every pull request via [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (`lint`, `typecheck`, `build`, `test`).
+- **Benchmarks:** 35-PR curated corpus (`bench/cases/`), 2 local `<1s` reproductions ([`bench/REPRO.md`](./bench/REPRO.md)), and a committed live `$0` Gemini Free Tier triage run ([`bench/results/summary.md`](./bench/results/summary.md), [`bench/results/results.json`](./bench/results/results.json)). *(Other presets — `ollama`, `groq`, `openrouter`, `openai`, `cerebras`, `custom` — are unit-tested with mocked `fetch` and can be benchmarked anytime with `npm run bench -- --provider <preset> --out bench/results`.)*
 
 ---
 
