@@ -133,8 +133,8 @@ function readHeredocWord(
 /**
  * Finds the heredoc operators (`<<WORD`, `<<-WORD`) of one logical command line, in order.
  * Returns null when an operator is present but its delimiter cannot be determined, or when
- * the line ends inside an open single or double quote: the quoted text continues on the
- * following lines, which are therefore not commands of their own.
+ * the line ends inside an open single or double quote or an unclosed `((`: that text
+ * continues on the following lines, which are therefore not commands of their own.
  * Here-strings (`<<<`), quoted text, arithmetic (`$((1 << 4))`), and trailing comments are
  * not heredocs.
  */
@@ -182,7 +182,10 @@ function parseHeredocSpecs(command: string): HeredocSpec[] | null {
     }
 
     // Arithmetic (`$(( ))` or `(( ))`): `<<` there is a shift, not a heredoc. Skip to the
-    // matching `))`, counting nested parentheses.
+    // matching `))`, counting nested parentheses. Anything else is not understood and
+    // drops the rest of the block: a line that ends still inside `((`, or a `((` whose
+    // inner `(` closes on its own (`$((cd /tmp); cat <<EOF` is a subshell inside a command
+    // substitution, and skipping it as arithmetic would hide that heredoc).
     if (ch === '(' && command[i + 1] === '(') {
       let depth = 2;
       i += 2;
@@ -191,8 +194,14 @@ function parseHeredocSpecs(command: string): HeredocSpec[] | null {
           depth += 1;
         } else if (command[i] === ')') {
           depth -= 1;
+          if (depth === 1 && command[i + 1] !== ')') {
+            return null;
+          }
         }
         i += 1;
+      }
+      if (depth > 0) {
+        return null;
       }
       continue;
     }

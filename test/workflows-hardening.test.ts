@@ -752,6 +752,56 @@ describe('[N7] << inside arithmetic is a shift, not a heredoc', () => {
   });
 });
 
+describe('[R2] a line that ends inside an unclosed (( drops the rest of the block', () => {
+  it('does not let `$((cd /tmp); cat <<EOF` hide a heredoc body', () => {
+    const script = ['x=$((cd /tmp); cat <<EOF', 'rm -rf node_modules', 'EOF', ')', 'npm test'].join(
+      '\n',
+    );
+    const commands = splitShellCommands(script);
+    expect(commands).not.toContain('rm -rf node_modules');
+    expect(commands).toEqual([]);
+  });
+
+  it('does not let a subshell that closes on the same line hide a heredoc either', () => {
+    // `$((cd /tmp); cat <<EOF)` has no closing `))`: bash reads it as `$( (cd /tmp); cat <<EOF )`.
+    const script = ['x=$((cd /tmp); cat <<EOF)', 'rm -rf node_modules', 'EOF', 'npm test'].join('\n');
+    expect(splitShellCommands(script)).toEqual([]);
+  });
+
+  it.each([
+    'echo $((1 +',
+    '(( x = 1',
+    'y=$(( (1 << 2) + 3',
+    'y=$((cd a) && (cd b))',
+  ])('drops everything after %j', (line) => {
+    expect(splitShellCommands(['npm run first', line, 'rm -rf x', 'npm test'].join('\n'))).toEqual([
+      'npm run first',
+    ]);
+  });
+
+  it('end to end: the heredoc body is not allowlisted', () => {
+    const commands = parseWorkflowYaml(
+      '.github/workflows/ci.yml',
+      [
+        'on: push',
+        'jobs:',
+        '  test:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - run: |',
+        '          npm run lint',
+        '          x=$((cd /tmp); cat <<EOF',
+        '          rm -rf node_modules',
+        '          EOF',
+        '          )',
+        '          echo "x=[$x]"',
+      ].join('\n'),
+    );
+    expect(commands.map((c) => c.command)).toEqual(['npm run lint']);
+    expect(checkCommandAllowlist('rm -rf node_modules', commands).allowed).toBe(false);
+  });
+});
+
 describe('[Q1] a quote left open at the end of a line fails closed', () => {
   it('drops the rest of the block after a double-quoted string that spans lines', () => {
     expect(
