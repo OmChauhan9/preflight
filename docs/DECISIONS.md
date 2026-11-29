@@ -68,7 +68,7 @@ Executing shell commands proposed by an LLM in a developer's working tree carrie
    - Any command containing shell metacharacters/chaining (`;`, `&&`, `||`, `|`, `` ` ``, `$()`, `>`, `<`), path traversal (`..`), or unapproved executables is **refused and logged**.
 3. **Timeouts & Honest Verdict Language:**
    - Every executed command is subject to a strict per-command timeout.
-   - Preflight reports **"these checks passed"** (all executed exit codes `0`) or **"these checks failed"** (any non-zero exit code or timeout), and **never** claims `"CI will pass"`.
+   - Preflight reports **"these checks failed"** (any non-zero exit code or timeout) or **"these checks passed"** (no failure and at least one executed check that exited `0` without its output saying zero tests ran), and **never** claims `"CI will pass"`. A command that exits `0` but reports zero tests gets status `no_tests_ran` and is not a pass; when nothing executed, or every executed check was `no_tests_ran`, the verdict is `no_checks_run` (`"no allowlisted checks were executed"`).
 
 ### Consequences
 
