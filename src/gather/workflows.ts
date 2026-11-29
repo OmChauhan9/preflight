@@ -324,17 +324,200 @@ function hasTrailingBackslashContinuation(trimmedLine: string): boolean {
   return count % 2 === 1;
 }
 
+interface HeredocSpec {
+  word: string;
+  stripTabs: boolean;
+}
+
+/**
+ * Reads one shell word (the heredoc delimiter) starting at `start`, applying quote
+ * removal. Returns null when the word is empty or has an unterminated quote.
+ */
+function readHeredocWord(
+  text: string,
+  start: number,
+): { word: string; end: number } | null {
+  let i = start;
+  let word = '';
+  let sawAny = false;
+
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === undefined || ch === ' ' || ch === '\t' || ';|&<>()'.includes(ch)) {
+      break;
+    }
+    sawAny = true;
+
+    if (ch === "'") {
+      const close = text.indexOf("'", i + 1);
+      if (close === -1) {
+        return null;
+      }
+      word += text.slice(i + 1, close);
+      i = close + 1;
+      continue;
+    }
+
+    if (ch === '"') {
+      let j = i + 1;
+      let closed = false;
+      while (j < text.length) {
+        const inner = text[j];
+        if (inner === '\\' && j + 1 < text.length) {
+          const escaped = text[j + 1] ?? '';
+          if (escaped === '"' || escaped === '\\' || escaped === '$' || escaped === '`') {
+            word += escaped;
+          } else {
+            word += `\\${escaped}`;
+          }
+          j += 2;
+          continue;
+        }
+        if (inner === '"') {
+          closed = true;
+          break;
+        }
+        word += inner ?? '';
+        j += 1;
+      }
+      if (!closed) {
+        return null;
+      }
+      i = j + 1;
+      continue;
+    }
+
+    if (ch === '\\') {
+      if (i + 1 >= text.length) {
+        return null;
+      }
+      word += text[i + 1] ?? '';
+      i += 2;
+      continue;
+    }
+
+    word += ch;
+    i += 1;
+  }
+
+  return sawAny && word.length > 0 ? { word, end: i } : null;
+}
+
+/**
+ * Finds the heredoc operators (`<<WORD`, `<<-WORD`) of one logical command line, in order.
+ * Returns null when an operator is present but its delimiter cannot be determined.
+ * Here-strings (`<<<`), quoted text, and trailing comments are not heredocs.
+ */
+function parseHeredocSpecs(command: string): HeredocSpec[] | null {
+  const specs: HeredocSpec[] = [];
+  let quote: "'" | '"' | null = null;
+  let i = 0;
+
+  while (i < command.length) {
+    const ch = command[i];
+    if (ch === undefined) {
+      break;
+    }
+
+    if (quote === "'") {
+      if (ch === "'") {
+        quote = null;
+      }
+      i += 1;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '\\') {
+        i += 2;
+        continue;
+      }
+      if (ch === '"') {
+        quote = null;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (ch === '\\') {
+      i += 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      i += 1;
+      continue;
+    }
+    if (ch === '#' && (i === 0 || command[i - 1] === ' ' || command[i - 1] === '\t')) {
+      break;
+    }
+
+    if (ch === '<' && command[i + 1] === '<') {
+      if (command[i + 2] === '<') {
+        i += 3;
+        continue;
+      }
+      let j = i + 2;
+      let stripTabs = false;
+      if (command[j] === '-') {
+        stripTabs = true;
+        j += 1;
+      }
+      while (command[j] === ' ' || command[j] === '\t') {
+        j += 1;
+      }
+      const parsed = readHeredocWord(command, j);
+      if (parsed === null) {
+        return null;
+      }
+      specs.push({ word: parsed.word, stripTabs });
+      i = parsed.end;
+      continue;
+    }
+
+    i += 1;
+  }
+
+  return specs;
+}
+
 export function splitShellCommands(rawScript: string): string[] {
   const lines = rawScript.replace(/\r\n?/g, '\n').split('\n');
   const commands: string[] = [];
   let buffer = '';
+  let pendingHeredocs: HeredocSpec[] = [];
+  let dropRemainder = false;
+
+  // A heredoc body is data, not commands. Its terminator must match exactly (a real
+  // shell would otherwise keep reading the body), so any doubt drops the rest of the block.
+  const emit = (command: string): void => {
+    const specs = parseHeredocSpecs(command);
+    if (specs === null) {
+      dropRemainder = true;
+      return;
+    }
+    commands.push(command);
+    pendingHeredocs = specs;
+  };
 
   for (const line of lines) {
+    if (dropRemainder) {
+      break;
+    }
+
+    const heredoc = pendingHeredocs[0];
+    if (heredoc !== undefined) {
+      const comparable = heredoc.stripTabs ? line.replace(/^\t+/, '') : line;
+      if (comparable === heredoc.word) {
+        pendingHeredocs.shift();
+      }
+      continue;
+    }
+
     const trimmed = line.trim();
 
     if (trimmed.length === 0) {
       if (buffer.length > 0) {
-        commands.push(buffer);
+        emit(buffer);
         buffer = '';
       }
       continue;
@@ -354,13 +537,13 @@ export function splitShellCommands(rawScript: string): string[] {
     }
 
     if (!hasContinuation && buffer.length > 0) {
-      commands.push(buffer);
+      emit(buffer);
       buffer = '';
     }
   }
 
   if (buffer.length > 0) {
-    commands.push(buffer);
+    emit(buffer);
   }
 
   return commands;
