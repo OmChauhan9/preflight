@@ -6,7 +6,7 @@
 - **Base URL:** `https://generativelanguage.googleapis.com/v1beta/openai`
 - **Cases Directory:** `bench/cases`
 
-> **Honesty Note (`mode: triage`):** These metrics measure static Stage 2 (`Think`) triage predictions and Stage 3 (`Verify`) workflow-derived command allowlist validation against benchmark case metadata (`changed_files`, `workflow_file`, baseline CI commands) without leaking ground-truth status, logs, or root-cause labels. `Caught (allowlisted command)` requires proposing an allowlisted command matching the failing CI check; `Target Hit` is reported separately as a diagnostic metric. This is distinct from full local repository checkout and subprocess execution (see `bench/REPRO.md` for locally reproduced `<1s` anchor cases).
+> **Honesty Note (`mode: triage`):** These metrics measure static Stage 2 (`Think`) triage predictions and Stage 3 (`Verify`) allowlist validation against a hand-curated per-repo baseline table (`src/bench/scorer.ts`), which includes commands absent from the repos' workflows, using benchmark case metadata (`changed_files`, `workflow_file`) without leaking ground-truth status, logs, or root-cause labels. `Caught (allowlisted command)` requires proposing an allowlisted command matching the failing CI check; `Target Hit` is reported separately as a diagnostic metric. This is distinct from full local repository checkout and subprocess execution (see `bench/REPRO.md` for two manual scoped reproductions, not executed by Preflight; Preflight's allowlist would refuse these commands against these repos' workflows).
 
 ## Summary Metrics
 

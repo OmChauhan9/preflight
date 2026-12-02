@@ -11,7 +11,7 @@ A curated, hand-verified benchmark corpus of **35 real GitHub Pull Request CI ru
 | **Total Benchmark Cases** | **35** | 25 failed (`fail-01` .. `fail-25`), 10 passing (`pass-01` .. `pass-10`) |
 | **JavaScript / TypeScript Cases** | **14** | 9 failed, 5 passing across 5 repositories |
 | **Python Cases** | **21** | 16 failed, 5 passing across 5 repositories |
-| **Locally Reproduced Anchor Cases** | **2** | `expressjs/express#7531` (`fail-01`), `pallets/werkzeug#3269` (`fail-10`) — see [`bench/REPRO.md`](./REPRO.md) |
+| **Manually Reproduced Anchor Cases** | **2** | `expressjs/express#7531` (`fail-01`), `pallets/werkzeug#3269` (`fail-10`): manual scoped reproductions (not executed by Preflight; Preflight's allowlist would refuse these commands against these repos' workflows); see [`bench/REPRO.md`](./REPRO.md) |
 
 ### Repository & Language Coverage
 
@@ -72,7 +72,7 @@ Every file in `bench/cases/` conforms to the following schema:
 ```
 
 - **`status`**: `"fail"` for failing CI runs or `"pass"` for passing CI runs.
-- **`failing_job`**, **`failing_command`**, **`log_excerpt`**: Populated with exact CI job name, workflow command from `.github/workflows/*.yml`, and verbatim 10–35 line CI log excerpt for `"fail"` cases; `null` for `"pass"` cases.
+- **`failing_job`**, **`failing_command`**, **`log_excerpt`**: Populated with exact CI job name, workflow command from `.github/workflows/*.yml` or the command run by a workflow action (e.g. `pre-commit/action`), and verbatim 10–35 line CI log excerpt for `"fail"` cases; `null` for `"pass"` cases.
 - **`root_cause_label`**: For `"fail"` cases, prefixed with category (`unit_test:`, `typecheck:`, or `lint_format:`) followed by the exact file, symbol/line, and failure cause introduced by the PR diff. For `"pass"` cases, prefixed with `passing:` followed by a concise summary of the verified code change.
 - **`label_verified`**: Records explicit dual verification against both the CI failure log (`checked_against_log: true`) and the PR patch (`checked_against_diff: true`), with a 1-sentence link in `notes`.
 
@@ -96,9 +96,9 @@ From the 37 raw failed PR candidates fetched from GitHub Actions, **12 candidate
 
 ---
 
-## Locally Reproduced Failing Cases
+## Manually Reproduced Failing Cases
 
-Two anchor cases in this corpus have been locally reproduced end-to-end by checking out their exact `head_sha` and executing their failing CI test commands:
+Two anchor cases in this corpus have manual scoped reproductions (not executed by Preflight; Preflight's allowlist would refuse these commands against these repos' workflows), made by checking out their exact `head_sha` and running a scoped form of their failing CI test command by hand:
 
 - **`fail-01-express-pr-7531`** (`expressjs/express` PR `#7531`, commit `5ebf19adabb6e0741eda1fecadecee9f6543ba49`)
 - **`fail-10-werkzeug-pr-3269`** (`pallets/werkzeug` PR `#3269`, commit `bb9c27fb2d425c70977b304b18b448d6525c800f`)
@@ -107,33 +107,105 @@ See [`bench/REPRO.md`](./REPRO.md) for the exact local reproduction commands and
 
 ---
 
+## How to Run the Benchmark
+
+`preflight bench` runs the 35 cases in `mode: triage`: the model is shown the changed file paths and a list of CI commands, proposes scoped commands, and nothing is executed. Where the CI commands come from is selectable:
+
+- **Real workflows (default).** For every case the bench fetches the repository's `.github/workflows/*.yml` at the case's `head_sha` with read-only `gh api` requests, parses them with Preflight's own workflow parser, shows those commands to the model the way `preflight check` would, and checks every proposed command with the real allowlist. It needs an installed and authenticated GitHub CLI (`gh auth login`); a missing or unauthenticated `gh` fails immediately, before the first LLM call. Fetched files are cached **outside the repository** in `~/.cache/preflight-bench/<owner>/<repo>/<sha>/` (override with `--workflows-cache <dir>`, which must not be inside the repo) and must never be committed; a warm cache needs no `gh` at all.
+- **Legacy table (`--baseline table`).** The old hand-written per-repo command table in `src/bench/scorer.ts`. It includes commands absent from the real workflows and the model sees it in its prompt, so it is kept only to reproduce the historical committed run.
+
+```bash
+npm ci && npm run build
+
+# Model run in real-workflow mode (write to a NEW directory; bench/results/ is the committed historical run)
+npm run bench -- --provider gemini --delay 4200 --out /tmp/preflight-bench-real
+
+# No-LLM baseline in the same mode: needs no API key and makes no LLM call
+npm run bench -- --no-llm --out /tmp/preflight-bench-baseline
+```
+
+`--no-llm` runs the trivial strategy (propose the first 8 distinct workflow commands the allowlist permits, in workflow file order, and flag every changed file as a likely failure) through the same scorer; it needs no API key and rejects `--provider`, `--model`, `--think`, `--delay` and `--env-file`. Every model run also computes that baseline at the end, with no LLM calls, and prints its row next to the model's in the terminal report and `summary.md`. `preflight bench` still refuses to write `--out` output when any case errors or no case matches.
+
+**No model run in real-workflow mode has been committed yet.** The published results in [Published Live Results](#published-live-results) are the legacy-table run. The real-workflow no-LLM baseline is deterministic and needs no API key; reproduced with
+
+```bash
+node dist/cli.js bench --no-llm --out /tmp/preflight-docs-baseline
+```
+
+it printed:
+
+```text
+  Recall (caught / catchable) : 21 / 21 (100.0%) [missed 0/21]
+  Uncatchable by design       : 4 (excluded from the recall denominator)
+  Target Hit (diagnostic)     : 25 / 25 (100.0%)
+  False alarms (pass)         : 10 / 10 (100.0%)
+  Precision                   : 21 / 31 (67.7%)
+  Allowlist refusals          : 0
+  no_checks_run               : 0 / 35 (0.0%)
+  Errors                      : 0
+```
+
+The 4 uncatchable cases are `fail-18`, `fail-20`, `fail-22` and `fail-25` (`pydantic/pydantic-settings`), whose failing command `pre-commit run --show-diff-on-failure --color=always --all-files` is run by a workflow action, not a `run:` step. The baseline gets its recall by proposing nearly every allowed workflow command: its `summary.md` reports `allowed_commands_proposed` as `227 (6.5 per case)`.
+
+### How the Real-Workflow Run Is Scored
+
+- **Caught:** the model proposed a command that the real allowlist permits AND that equals (or is a legal scoping of) the case's `failing_command`.
+- **Uncatchable by design:** a failing case whose `failing_command` is not a workflow `run:` step (for example `pre-commit/action` runs it), so no allowlisted command can match it. These cases are listed separately in `summary.md` and excluded from the recall denominator.
+- **Recall:** `caught / catchable failing cases`.
+- **False alarm:** a passing PR on which the model reported at least one `likely_failures` entry (a claim-based flag; the commands it proposed play no part). **False-alarm rate** is `false alarms / passing cases`.
+- **Precision:** `caught / (caught + false alarms)`.
+- **Command cap:** like `check`, at most 8 allowed commands per case are scored (`DEFAULT_MAX_COMMANDS`): the first ones proposed, after skipping duplicates.
+- **Refusals:** proposed commands the allowlist refused, plus allowed commands past the 8-command cap (refused with the verify stage's `Exceeded maximum commands per verify run (8)` reason). **`no_checks_run`:** cases where no proposed command was allowed. `summary.md` and `results.json` also list every case's allowed and refused commands.
+- **Legacy table mode** is scored the same way, but against the table's commands instead of the real workflows.
+
+---
+
 ## Published Live Results
 
 The latest committed live triage benchmark run is archived in [`bench/results/summary.md`](./results/summary.md) and [`bench/results/results.json`](./results/results.json):
 
-- **Recorded Command:** `node dist/cli.js bench --provider gemini --delay 4200 --out bench/results` (Gemini Free Tier, `$0`)
-- **One-Command Reproduction (from a fresh clone):**
+- **Recorded Command:** `node dist/cli.js bench --provider gemini --delay 4200 --out bench/results` (Gemini Free Tier, `$0`), run when the hand-written table was the only command source
+- **One-Command Reproduction (from a fresh clone):** the committed run used the legacy hand-written table, so reproducing it needs `--baseline table`; without that flag `preflight bench` now scores against the real workflows (see [How to Run the Benchmark](#how-to-run-the-benchmark)).
   ```bash
   # Local $0 Ollama (requires `ollama serve` + `ollama pull qwen2.5-coder:7b`)
-  npm run bench -- --out bench/results
+  npm run bench -- --baseline table --out /tmp/preflight-bench
 
   # Reproduce the published $0 Gemini Free Tier run (requires GEMINI_API_KEY)
-  npm run bench -- --provider gemini --delay 4200 --out bench/results
+  npm run bench -- --baseline table --provider gemini --delay 4200 --out /tmp/preflight-bench
   ```
+  `bench/results/` holds the committed run, so write new runs elsewhere; `preflight bench` refuses to write `--out` output when any case errors or no case matches.
 - **Timestamp:** `2026-11-26T17:06:10.089Z`
 - **Machine & Runtime Record:** Apple M3 Pro (11-core CPU, `arm64`), 18 GiB unified memory, macOS `26.5.2` (Darwin `25.5.0`), Node.js `v26.13.0`, npm `11.20.0`
 - **Provider / Model:** `gemini` / `gemini-3.5-flash-lite` (`https://generativelanguage.googleapis.com/v1beta/openai`)
-- **Mode:** `triage` (static Stage 2 `Think` + Stage 3 workflow-derived allowlist validation against case metadata and the curated per-repo `REPO_BASELINE_COMMANDS` table in `src/bench/scorer.ts` — without checking out target repositories or injecting unified diff hunks; distinct from full local checkout and subprocess execution)
+- **Mode:** `triage` (static Stage 2 `Think` + Stage 3 allowlist validation against a hand-curated per-repo baseline table (`src/bench/scorer.ts`), which includes commands absent from the repos' workflows — without checking out target repositories or injecting unified diff hunks; distinct from full local checkout and subprocess execution)
 
 | Metric | Value |
 | :--- | :--- |
 | **Total Cases** | `35` (`25` failed, `10` passing across 10 JS/TS & Python repos) |
-| **Caught (exact allowlisted failing CI command)** | **`15 / 25` (`60.0%`)** (`typecheck`: `5 / 5`, `lint_format`: `7 / 7`, `unit_test`: `3 / 13`) |
+| **Caught (an allowlisted command matching (or scoped from) the failing CI command)** | **`15 / 25` (`60.0%`)** (`typecheck`: `5 / 5`, `lint_format`: `7 / 7`, `unit_test`: `3 / 13`) |
 | **Target Hit (diagnostic, `root_cause_label`)** | **`22 / 25` (`88.0%`)** (`typecheck`: `5 / 5`, `lint_format`: `5 / 7`, `unit_test`: `12 / 13`) |
-| **Missed** | **`10 / 25` (`40.0%`)** (all 10 in `unit_test`, where the model chose an allowlisted scoped runner such as `npm test <file>`, `pnpm test`, or `pytest <file>` instead of the CI wrapper) |
+| **Missed** | **`10 / 25` (`40.0%`)** (all 10 in `unit_test`, where the model chose a scoped runner allowlisted by the bench table, such as `npm test <file>`, `pnpm test`, or `pytest <file>` instead of the CI wrapper) |
 | **Static-Triage False Alarms (passing PRs)** | **`10 / 10` (`100.0%`)** (`likely_failures.length > 0` without diff hunks or command execution) |
 | **Allowlist Refusals** | **`3`** (`fail-08`, `fail-21`, `pass-03`) |
 | **Errors** | **`0`** |
 | **Latency & Throughput** | Median wall **`2,218.9 ms`** (`p95`: `4,344.1 ms`), median think `2,218.4 ms`, median **`93.7 tok/s`** |
+| **No-LLM baseline, legacy table** (propose every table command, list every changed file) | `25/25` caught, `25/25` target hit, `10/10` false alarms |
+
+Replayed against the repos' actual workflow files at each case's head SHA, the same predictions catch 11/25 with 44 refusals; the model saw the bench table in its prompt, so this replay is indicative, not a re-run.
+
+Target Hit (22/25) can't be re-scored from the committed results.json, which stores only likelyFailureCount; future runs also persist likely_failures.
+
+Reproduce the no-LLM baseline row (no LLM calls) from the repository root (a thin wrapper over `preflight bench --no-llm --baseline table`, the LEGACY table):
+
+```bash
+npm ci && npm run build
+node bench/scripts/no-llm-baseline.mjs
+```
+
+Reproduce the workflow-file replay sentence above (re-checks the recorded predictions in `bench/results/results.json` against each case's `workflow_file` at `head_sha`; no LLM calls). It needs an authenticated `gh` CLI and network access, because it fetches the workflow files at runtime with read-only `gh api` requests and does not save them:
+
+```bash
+node bench/scripts/workflow-replay.mjs            # add --verbose for per-case detail
+```
 
 > **Honesty Note:** Static `mode: triage` reports `10 / 10` false alarms on passing PRs because the model sees only changed file paths and baseline CI commands — never diff hunks or subprocess outputs. In real `preflight check` runs, pass/fail verdicts come 100% from executed allowlisted subprocess exit codes, never from LLM triage predictions alone.

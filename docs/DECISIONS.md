@@ -64,11 +64,11 @@ Executing shell commands proposed by an LLM in a developer's working tree carrie
    - Deterministic code in `Verify` runs real allowlisted commands and uses **only their subprocess exit codes** to decide pass/fail.
 2. **Strict Workflow-Derived Command Allowlist:**
    - During `Gather`, Preflight parses `.github/workflows/*.yml` to extract the repository's canonical CI commands.
-   - A command proposed by `Think` is permitted **only** if it matches the same tool and subcommand as a command defined in `.github/workflows/*.yml` (e.g., `npx vitest run`, `npx mocha`, `pytest`, `npm run typecheck`, `npm run lint`, `ruff check`, `tsc --noEmit`) and only narrows execution scope using safe relative file paths or test-filter arguments.
+   - A command proposed by `Think` is permitted **only** if it matches the same tool and subcommand as a command defined in `.github/workflows/*.yml` (e.g., `npx vitest run`, `npx mocha`, `pytest`, `npm run typecheck`, `npm run lint`, `ruff check`) and only narrows execution scope using safe relative file paths and a few non-filtering selection flags (e.g. pytest `-m`/`--lf`/node IDs, jest `--testPathPattern`/`--findRelatedTests`) (test-name filter flags only when the CI command already uses them). `tsc`, `vue-tsc` and package scripts that run them are exact-match-only (no file-scoped type checks).
    - Any command containing shell metacharacters/chaining (`;`, `&&`, `||`, `|`, `` ` ``, `$()`, `>`, `<`), path traversal (`..`), or unapproved executables is **refused and logged**.
 3. **Timeouts & Honest Verdict Language:**
    - Every executed command is subject to a strict per-command timeout.
-   - Preflight reports **"these checks passed"** (all executed exit codes `0`) or **"these checks failed"** (any non-zero exit code or timeout), and **never** claims `"CI will pass"`.
+   - Preflight reports **"these checks failed"** (any non-zero exit code or timeout) or **"these checks passed"** (no failure and at least one executed check that exited `0` without its output saying zero tests ran), and **never** claims `"CI will pass"`. A command that exits `0` but reports zero tests gets status `no_tests_ran` and is not a pass; when nothing executed, or every executed check was `no_tests_ran`, the verdict is `no_checks_run` (`"no allowlisted checks were executed"`).
 
 ### Consequences
 
@@ -179,8 +179,8 @@ To evaluate whether Preflight selects the right checks, catches real regressions
    - Record the exact `base_sha` and `head_sha` commit where CI failed.
 3. **Hand-Verified Labels (`label_verified`):**
    - Every case is cross-checked against **both** the actual GitHub Actions failure log (`log_excerpt`, `failing_job`, `failing_command`) and the git diff between `base_sha` and `head_sha`, recorded in `label_verified: { checked_against_log: true, checked_against_diff: true, notes: "..." }`.
-4. **Local `<1s` Anchor Reproductions ([`bench/REPRO.md`](../bench/REPRO.md)):**
-   - Reproduce 2 failed-CI anchor cases (`fail-01-express-pr-7531` in `0.84s` and `fail-10-werkzeug-pr-3269` in `0.80s`) end-to-end locally from checkout through scoped command failure to prove local verification speed and fidelity.
+4. **Manual Anchor Reproductions ([`bench/REPRO.md`](../bench/REPRO.md)):**
+   - Reproduce 2 failed-CI anchor cases (`fail-01-express-pr-7531` in `0.84s` and `fail-10-werkzeug-pr-3269` in `0.80s`) locally from checkout through scoped command failure. These are manual scoped reproductions (not executed by Preflight; Preflight's allowlist would refuse these commands against these repos' workflows).
 5. **Uncompromising Honesty Rule:**
    - Report exact results and denominators from real runs only when `preflight bench` runs against a live provider. Never fabricate metrics, never hide cases where a model misses a target command, and clearly distinguish static diff/log evaluation across the full 35-case corpus from full local command execution runs.
 

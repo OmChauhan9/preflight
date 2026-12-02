@@ -529,3 +529,11 @@ describe('runThink', () => {
     expect(mock.calls).toHaveLength(1);
   });
 });
+
+describe('[C4] think prompt does not invite file-scoped type checks', () => {
+  it('tells the model to run tsc-style type checkers exactly as in CI', () => {
+    const system = buildThinkMessages(SAMPLE_INPUT)[0]?.content ?? '';
+    expect(system).toMatch(/Type checkers \(tsc, vue-tsc/);
+    expect(system).toContain('never scope or narrow them to files');
+  });
+});

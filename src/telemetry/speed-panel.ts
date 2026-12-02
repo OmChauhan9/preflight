@@ -123,6 +123,10 @@ export function sanitizeBaseUrl(
     // Non-URL strings still pass through redactSecrets below.
   }
 
+  // Also covers URLs `new URL` cannot attribute userinfo to (no scheme, or unparsable),
+  // e.g. a mistyped `user:pass@host:11434/v1`.
+  sanitized = sanitized.replace(/^((?:[a-z][a-z0-9+.-]*:)?\/\/)?[^\s/?#]*@/i, '$1');
+
   return redactSecrets(sanitized, secrets);
 }
 

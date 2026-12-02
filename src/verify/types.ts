@@ -1,6 +1,14 @@
 export const DEFAULT_TIMEOUT_MS = 60_000;
 export const DEFAULT_MAX_OUTPUT_BYTES = 32_768;
+/**
+ * The most commands one verify run executes; later allowed commands are refused. `bench`
+ * applies the same cap so it scores only what `check` would actually run.
+ */
 export const DEFAULT_MAX_COMMANDS = 8;
+
+export function maxCommandsExceededReason(maxCommands: number): string {
+  return `Exceeded maximum commands per verify run (${maxCommands})`;
+}
 
 export interface CheckAllowlistOptions {
   cwd?: string;
@@ -36,7 +44,11 @@ export type AllowlistDecision =
       reason: string;
     };
 
-export type CommandCheckStatus = 'passed' | 'failed' | 'timed_out' | 'refused';
+/**
+ * `no_tests_ran`: the command exited 0 but its output says it ran zero tests, so it is
+ * not counted as a pass.
+ */
+export type CommandCheckStatus = 'passed' | 'failed' | 'timed_out' | 'refused' | 'no_tests_ran';
 
 export interface CommandCheckResult {
   command: string;

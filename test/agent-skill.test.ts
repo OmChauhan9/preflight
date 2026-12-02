@@ -264,7 +264,8 @@ describe('agent setup documentation (docs/agent-setup.md)', () => {
     expect(agentSetupDoc).toContain('preflight check --json');
     expect(agentSetupDoc).toContain('preflight explain');
     expect(agentSetupDoc).toContain('preflight init --hook');
-    expect(agentSetupDoc).toContain('preflight bench --out bench/results');
+    expect(agentSetupDoc).toMatch(/preflight bench --out \S+/);
+    expect(agentSetupDoc).not.toMatch(/preflight bench --out bench\/results\b/);
     expect(agentSetupDoc).toContain('pre-push');
     expect(agentSetupDoc).not.toContain('not implemented');
     expect(agentSetupDoc).not.toContain('Current Foundation Status');

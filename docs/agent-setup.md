@@ -56,19 +56,22 @@ All four Preflight commands are ready to use out of the box:
   ```
 - **Run the curated benchmark suite and write Markdown/JSON reports (add `--delay <ms>` to pace free-tier RPM limits):**
   ```bash
-  preflight bench --out bench/results
-  preflight bench --provider gemini --delay 4200 --out bench/results
+  # Default: scores against each case's real .github/workflows at head_sha (fetched with `gh`)
+  preflight bench --out /tmp/preflight-bench
+  preflight bench --no-llm --out /tmp/preflight-bench-baseline   # built-in no-LLM baseline, no API key
   preflight bench --status fail --language typescript --limit 5 --json
-  # Or one-command build + bench from a fresh clone:
-  npm run bench -- --provider gemini --delay 4200 --out bench/results
+  # Reproduce the committed bench/results/ run (LEGACY hand-curated table), with one-command build:
+  npm run bench -- --baseline table --provider gemini --delay 4200 --out /tmp/preflight-bench
   ```
+  (`bench/results/` holds the committed run; write new runs elsewhere. `preflight bench` refuses to write `--out` output when any case errors or no case matches. The default real-workflow mode needs an authenticated GitHub CLI (`gh auth login`) unless its cache in `~/.cache/preflight-bench/` is already warm.)
 
 ### Provider Configuration ($0 Local Default + Cloud Presets)
 
 Preflight talks to any OpenAI-compatible `POST /chat/completions` endpoint and defaults to **local Ollama** (`$0`, no API key required, code stays on your machine):
 
 ```bash
-ollama serve                # or launch the Ollama desktop app
+ollama serve                # or launch the Ollama desktop app (runs in the foreground)
+# in a second terminal:
 ollama pull qwen2.5-coder:7b
 preflight check --json
 ```
@@ -177,9 +180,9 @@ Agents inspect the JSON report and exit code verbatim before committing or pushi
 
 - **`verdict`**:
   - `passed` (exit `0`): executed allowlisted checks passed (`"these checks passed"`).
-  - `no_checks_run` (exit `0`): no changed files or no allowlisted checks were executed (`"no allowlisted checks were executed"`).
+  - `no_checks_run` (exit `0`): nothing actually passed: no changed files, no allowlisted checks were executed, or every executed check exited `0` while reporting zero tests (`"no allowlisted checks were executed"`). Report it explicitly, never as a pass.
   - `failed` (exit `1`): one or more executed allowlisted checks failed or timed out (`"these checks failed"`).
-- **`verify.results[]`**: concrete exit-code-backed results for each allowlisted command (`command`, `status`, `exitCode`, `stdout`, `stderr`, `refusalReason`).
+- **`verify.results[]`**: concrete exit-code-backed results for each allowlisted command (`command`, `status`, `exitCode`, `stdout`, `stderr`, `refusalReason`). `status` is `passed`, `failed`, `timed_out`, `refused`, or `no_tests_ran` (exited `0` but its output said zero tests ran; not a pass).
 - **`think.likely_failures[]`**: ranked predicted failure targets (`category`, `target`, `file`, `line`, `reason`, `confidence`) to narrow down root causes quickly.
 
 Concrete post-edit agent loop example:

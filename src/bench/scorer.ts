@@ -3,7 +3,9 @@ import { DEFAULT_MAX_INPUT_TOKENS } from '../gather/budget.js';
 import type { ThinkOutput } from '../think/index.js';
 import {
   checkCommandAllowlist,
+  DEFAULT_MAX_COMMANDS,
   extractCommandSignature,
+  maxCommandsExceededReason,
   tokenizeCommand,
   type VerifyWorkflowCommand,
 } from '../verify/index.js';
@@ -502,6 +504,149 @@ function textMatchesReference(
   return false;
 }
 
+export interface CatchabilityAssessment {
+  /** `null` for passing cases (nothing to catch). */
+  catchable: boolean | null;
+  /** Why no allowlisted command can match the failing command, when `catchable` is false. */
+  reason: string | null;
+}
+
+/**
+ * Decides whether ANY allowlisted command could catch a failing case: the failing command
+ * itself, or a verbatim workflow command, must be allowed by the real allowlist AND match the
+ * failing command (equal or a legal scoping). Failing commands that a workflow action runs
+ * (for example `pre-commit/action`) are not `run:` steps, so the allowlist refuses them and
+ * the case is uncatchable by design.
+ */
+export function assessCatchability(
+  benchCase: BenchCase,
+  workflowCommands: readonly VerifyWorkflowCommand[],
+): CatchabilityAssessment {
+  if (benchCase.status !== 'fail') {
+    return { catchable: null, reason: null };
+  }
+  const failingCommand = benchCase.failing_command?.trim() ?? '';
+  if (failingCommand.length === 0) {
+    return { catchable: false, reason: 'case has no failing_command to match' };
+  }
+
+  const failingDecision = checkCommandAllowlist(failingCommand, workflowCommands);
+  if (failingDecision.allowed) {
+    // The failing command is itself allowed, and a command trivially matches itself.
+    return { catchable: true, reason: null };
+  }
+
+  const seen = new Set<string>([failingCommand]);
+  for (const entry of workflowCommands) {
+    const candidate = entry.command.trim();
+    if (candidate.length === 0 || seen.has(candidate)) {
+      continue;
+    }
+    seen.add(candidate);
+    if (
+      checkCommandAllowlist(candidate, workflowCommands).allowed &&
+      matchesFailingCommand(candidate, benchCase)
+    ) {
+      return { catchable: true, reason: null };
+    }
+  }
+
+  return {
+    catchable: false,
+    reason: `the allowlist refuses the failing command "${failingCommand}": ${failingDecision.reason}`,
+  };
+}
+
+/**
+ * Splits proposed commands the way `runVerify` would treat them: duplicates (same text, or
+ * the same binary, arguments and directory) are skipped, allowlist refusals are refused, and
+ * allowed commands beyond {@link DEFAULT_MAX_COMMANDS} are refused with the verify stage's
+ * cap reason. `allowed` is exactly what `check` would execute, in proposal order.
+ */
+export function selectExecutedCommands(
+  commands: readonly string[],
+  workflowCommands: readonly VerifyWorkflowCommand[],
+): { allowed: string[]; refused: BenchRefusedCommand[] } {
+  const allowed: string[] = [];
+  const refused: BenchRefusedCommand[] = [];
+  const seenCommands = new Set<string>();
+  const seenExecutions = new Set<string>();
+  for (const command of commands) {
+    const normalized = command.trim();
+    if (seenCommands.has(normalized)) {
+      continue;
+    }
+    seenCommands.add(normalized);
+
+    const decision = checkCommandAllowlist(command, workflowCommands);
+    if (!decision.allowed) {
+      refused.push({ command, reason: decision.reason });
+      continue;
+    }
+    const executionKey = JSON.stringify([
+      decision.workingDirectory ?? '',
+      decision.binary,
+      ...decision.args,
+    ]);
+    if (seenExecutions.has(executionKey)) {
+      continue;
+    }
+    seenExecutions.add(executionKey);
+
+    if (allowed.length >= DEFAULT_MAX_COMMANDS) {
+      refused.push({ command, reason: maxCommandsExceededReason(DEFAULT_MAX_COMMANDS) });
+      continue;
+    }
+    allowed.push(command);
+  }
+  return { allowed, refused };
+}
+
+/**
+ * The trivial no-LLM strategy: propose the distinct workflow commands that the real allowlist
+ * permits, verbatim and in workflow file order, and flag every changed file as a likely
+ * failure. It is the bar a model has to beat: it needs no API key and is scored by the same
+ * {@link scoreBenchCase} in the same mode. Workflow commands the allowlist refuses even
+ * verbatim (shell expansion, `&&`, ...) are not proposed, so the baseline never pads its
+ * refusal count. Like `check`, it runs at most {@link DEFAULT_MAX_COMMANDS} commands: the
+ * first ones in file order.
+ */
+export function buildNoLlmBaselineOutput(
+  benchCase: BenchCase,
+  workflowCommands: readonly VerifyWorkflowCommand[],
+): ThinkOutput {
+  const commands: string[] = [];
+  const jobs: string[] = [];
+  const seenCommands = new Set<string>();
+  const seenJobs = new Set<string>();
+  for (const entry of workflowCommands) {
+    const command = entry.command.trim();
+    if (
+      command.length > 0 &&
+      !seenCommands.has(command) &&
+      checkCommandAllowlist(command, workflowCommands).allowed
+    ) {
+      seenCommands.add(command);
+      commands.push(command);
+    }
+    if (!seenJobs.has(entry.job)) {
+      seenJobs.add(entry.job);
+      jobs.push(entry.job);
+    }
+  }
+  return {
+    likely_failures: benchCase.changed_files.map((file) => ({
+      category: 'test',
+      target: file,
+      file,
+      reason: 'changed file',
+    })),
+    affected_jobs: jobs,
+    commands: selectExecutedCommands(commands, workflowCommands).allowed,
+    notes: `no-LLM baseline: first ${DEFAULT_MAX_COMMANDS} allowed workflow commands, every changed file`,
+  };
+}
+
 /**
  * Scores a single Think stage prediction against a benchmark case's workflow
  * allowlist and ground-truth labels.
@@ -512,24 +657,21 @@ export function scoreBenchCase(
   workflowCommands: readonly VerifyWorkflowCommand[],
 ): BenchCaseScore {
   const predictedCommands = [...thinkOutput.commands];
-  const allowedCommands: string[] = [];
-  const refusedCommands: BenchRefusedCommand[] = [];
-
-  for (const command of predictedCommands) {
-    const decision = checkCommandAllowlist(command, workflowCommands);
-    if (decision.allowed) {
-      allowedCommands.push(command);
-    } else {
-      refusedCommands.push({ command, reason: decision.reason });
-    }
-  }
+  const { allowed: allowedCommands, refused: refusedCommands } = selectExecutedCommands(
+    predictedCommands,
+    workflowCommands,
+  );
 
   if (benchCase.status === 'pass') {
+    // False alarm (unchanged, claim-based): the model flagged at least one likely failure on a
+    // PR whose CI passed. Proposed commands play no part in it.
     return {
       caught: null,
       commandCaught: null,
       targetCaught: null,
       falseAlarm: thinkOutput.likely_failures.length > 0,
+      catchable: null,
+      uncatchableReason: null,
       predictedCommands,
       allowedCommands,
       refusedCommands,
@@ -539,6 +681,9 @@ export function scoreBenchCase(
   const commandCaught = allowedCommands.some((cmd) =>
     matchesFailingCommand(cmd, benchCase),
   );
+  const assessed = assessCatchability(benchCase, workflowCommands);
+  // A catch is proof of catchability, so a case can never be both caught and uncatchable.
+  const catchable = assessed.catchable === true || commandCaught;
 
   const { fullPaths, basenames } = collectReferenceTargets(benchCase);
   const targetCaught = thinkOutput.likely_failures.some(
@@ -553,6 +698,8 @@ export function scoreBenchCase(
     commandCaught,
     targetCaught,
     falseAlarm: null,
+    catchable,
+    uncatchableReason: catchable ? null : assessed.reason,
     predictedCommands,
     allowedCommands,
     refusedCommands,
@@ -605,20 +752,46 @@ export function percentile(
   return selected === undefined ? null : roundOneDecimal(selected);
 }
 
+function roundRatio(numerator: number, denominator: number): number | null {
+  if (denominator <= 0) {
+    return null;
+  }
+  return Math.round((numerator / denominator) * 10_000) / 10_000;
+}
+
+export interface AggregateBenchMetricsOptions {
+  /** Set false for the no-LLM baseline, which has no latency or throughput to report. */
+  includeTelemetry?: boolean;
+}
+
 /**
  * Aggregates per-case benchmark outcomes and latency/throughput telemetry into summary metrics.
+ *
+ * - `catchableFailing` / `uncatchableFailing`: failing, non-errored cases that an allowlisted
+ *   command can / cannot ever match (see {@link assessCatchability}).
+ * - `recall = caught / catchableFailing`; uncatchable cases are excluded from the denominator.
+ * - `falseAlarmRate = falseAlarms / passingCases`, where a false alarm is a passing case with
+ *   at least one `likely_failures` entry.
+ * - `precision = caught / (caught + falseAlarms)`.
+ * - `noChecksRun`: non-errored cases where no proposed command was allowed.
  */
 export function aggregateBenchMetrics(
   results: readonly BenchCaseResult[],
+  options: AggregateBenchMetricsOptions = {},
 ): BenchSummaryMetrics {
+  const includeTelemetry = options.includeTelemetry ?? true;
   let failedCases = 0;
   let passingCases = 0;
+  let catchableFailing = 0;
+  let uncatchableFailing = 0;
   let caught = 0;
   let commandCaught = 0;
   let targetCaught = 0;
   let missed = 0;
   let falseAlarms = 0;
   let allowlistRefusals = 0;
+  let noChecksRun = 0;
+  let allowedCommandsProposed = 0;
   let errors = 0;
 
   const wallValues: number[] = [];
@@ -628,9 +801,16 @@ export function aggregateBenchMetrics(
   for (const result of results) {
     if (result.status === 'fail') {
       failedCases += 1;
+      if (result.error === null) {
+        if (result.catchable === true) {
+          catchableFailing += 1;
+        } else if (result.catchable === false) {
+          uncatchableFailing += 1;
+        }
+      }
       if (result.caught === true) {
         caught += 1;
-      } else if (result.caught === false) {
+      } else if (result.caught === false && result.catchable === true) {
         missed += 1;
       }
       if (result.commandCaught === true) {
@@ -652,6 +832,11 @@ export function aggregateBenchMetrics(
       continue;
     }
 
+    allowedCommandsProposed += result.allowedCommands.length;
+    if (result.noChecksRun) {
+      noChecksRun += 1;
+    }
+
     if (Number.isFinite(result.wallTimeMs)) {
       wallValues.push(result.wallTimeMs);
     }
@@ -667,16 +852,23 @@ export function aggregateBenchMetrics(
     totalCases: results.length,
     failedCases,
     passingCases,
+    catchableFailing,
+    uncatchableFailing,
     caught,
     commandCaught,
     targetCaught,
     missed,
     falseAlarms,
+    recall: roundRatio(caught, catchableFailing),
+    falseAlarmRate: roundRatio(falseAlarms, passingCases),
+    precision: roundRatio(caught, caught + falseAlarms),
     allowlistRefusals,
+    noChecksRun,
+    allowedCommandsProposed,
     errors,
-    medianWallMs: percentile(wallValues, 50),
-    p95WallMs: percentile(wallValues, 95),
-    medianThinkMs: percentile(thinkValues, 50),
-    medianTokPerSec: percentile(tokPerSecValues, 50),
+    medianWallMs: includeTelemetry ? percentile(wallValues, 50) : null,
+    p95WallMs: includeTelemetry ? percentile(wallValues, 95) : null,
+    medianThinkMs: includeTelemetry ? percentile(thinkValues, 50) : null,
+    medianTokPerSec: includeTelemetry ? percentile(tokPerSecValues, 50) : null,
   };
 }

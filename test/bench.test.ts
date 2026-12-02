@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -578,11 +578,17 @@ describe('percentile & aggregateBenchMetrics', () => {
       commandCaught: true,
       targetCaught: true,
       falseAlarm: null,
+      catchable: true,
+      uncatchableReason: null,
+      noChecksRun: false,
       predictedCommands: ['npm run test-ci'],
       allowedCommands: ['npm run test-ci'],
       refusedCommands: [],
+      workflowFiles: ['ci.yml'],
+      workflowCommandCount: 2,
       affectedJobs: ['test'],
       likelyFailureCount: 1,
+      likelyFailures: [],
       thinkAttempts: 1,
       wallTimeMs: 100,
       thinkMs: 90,
@@ -663,12 +669,20 @@ describe('percentile & aggregateBenchMetrics', () => {
       totalCases: 6,
       failedCases: 4,
       passingCases: 2,
+      // case-6 errored, so only case-1..3 are catchable failing cases.
+      catchableFailing: 3,
+      uncatchableFailing: 0,
       caught: 2,
       commandCaught: 1,
       targetCaught: 2,
       missed: 1,
       falseAlarms: 1,
+      recall: 0.6667,
+      falseAlarmRate: 0.5,
+      precision: 0.6667,
       allowlistRefusals: 3,
+      noChecksRun: 0,
+      allowedCommandsProposed: 5,
       errors: 1,
       // Errored case-6 (600ms/550ms) is excluded from latency percentiles.
       medianWallMs: 300,
@@ -689,11 +703,17 @@ describe('percentile & aggregateBenchMetrics', () => {
       commandCaught: true,
       targetCaught: true,
       falseAlarm: null,
+      catchable: true,
+      uncatchableReason: null,
+      noChecksRun: false,
       predictedCommands: ['npm run test-ci'],
       allowedCommands: ['npm run test-ci'],
       refusedCommands: [],
+      workflowFiles: ['ci.yml'],
+      workflowCommandCount: 2,
       affectedJobs: ['test'],
       likelyFailureCount: 1,
+      likelyFailures: [],
       thinkAttempts: 1,
       wallTimeMs: 200,
       thinkMs: 180,
@@ -740,7 +760,7 @@ describe('percentile & aggregateBenchMetrics', () => {
 });
 
 describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
-  it('runs sequentially, recovers from per-case errors with secret redaction, and writes summary.md + results.json', async () => {
+  it('runs sequentially, recovers from per-case errors with secret redaction, and does not write summary.md + results.json after an error', async () => {
     const casesDir = createTempDir('preflight-bench-cases-');
     const outDir = createTempDir('preflight-bench-out-');
 
@@ -829,6 +849,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
 
     const report = await runBench(
       {
+        commandSource: 'table',
         cwd: REPO_ROOT,
         casesDir,
         outDir,
@@ -883,35 +904,26 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     expect(report.metrics.errors).toBe(1);
     expect(report.metrics.medianTokPerSec).toBe(200);
 
-    // Written artifacts
-    expect(report.writtenFiles).toBeDefined();
-    const summaryPath = report.writtenFiles?.summaryPath ?? '';
-    const resultsPath = report.writtenFiles?.resultsPath ?? '';
-    expect(summaryPath).toBe(path.join(outDir, 'summary.md'));
-    expect(resultsPath).toBe(path.join(outDir, 'results.json'));
+    // The run had an error, so nothing is written over bench/results ([S1]).
+    expect(report.writtenFiles).toBeUndefined();
+    expect(report.outputNotWritten).toMatch(/1 of 3 cases errored/);
+    expect(existsSync(path.join(outDir, 'summary.md'))).toBe(false);
+    expect(existsSync(path.join(outDir, 'results.json'))).toBe(false);
 
-    const summaryDisk = readFileSync(summaryPath, 'utf8');
-    const resultsDisk = readFileSync(resultsPath, 'utf8');
-
+    // The same content, rendered in memory, is complete and redacted.
+    const summaryDisk = renderBenchSummaryMarkdown(report);
     expect(summaryDisk).toContain('# Preflight Benchmark Summary');
     expect(summaryDisk).toContain('`triage`');
     expect(summaryDisk).toContain('Honesty Note');
     expect(summaryDisk).toContain('distinct from full local repository checkout');
-    expect(summaryDisk).toContain('Caught (allowlisted command) / failedCases');
-    expect(summaryDisk).toContain('Target Hit (diagnostic) / failedCases');
+    expect(summaryDisk).toContain('Caught / catchable failing (recall)');
+    expect(summaryDisk).toContain('Target Hit (diagnostic) / failing');
     expect(summaryDisk).toContain('case-01-fail-ok');
     expect(summaryDisk).toContain('case-02-fail-http-error');
     expect(summaryDisk).toContain('case-03-pass-clean');
     expect(summaryDisk).not.toContain('sk-topsecretvalue1234567890');
     expect(summaryDisk).not.toContain('sk-secret1234567890');
     expect(summaryDisk).not.toContain('user:pass');
-
-    const parsedJson = JSON.parse(resultsDisk) as typeof report;
-    expect(parsedJson.mode).toBe('triage');
-    expect(parsedJson.metrics.errors).toBe(1);
-    expect(parsedJson.cases).toHaveLength(3);
-    expect(resultsDisk).not.toContain('sk-topsecretvalue1234567890');
-    expect(resultsDisk).not.toContain('sk-secret1234567890');
 
     // renderBenchSummaryMarkdown & formatBenchReport output checks
     const renderedMd = renderBenchSummaryMarkdown(report);
@@ -921,18 +933,18 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     const formattedCli = formatBenchReport(report);
     expect(formattedCli).toContain('Preflight Benchmark (triage)');
     expect(formattedCli).toContain('ollama / qwen2.5-coder:7b');
-    expect(formattedCli).toContain('Caught (allowlisted command): 1 / 2');
+    // The errored failing case is excluded from the recall denominator (and flagged below).
+    expect(formattedCli).toContain('Recall (caught / catchable) : 1 / 1');
     expect(formattedCli).toContain('Target Hit (diagnostic)     : 1 / 2');
     expect(formattedCli).toContain('0 / 1');
     expect(formattedCli).toContain('Allowlist refusals          : 0');
-    expect(formattedCli).toContain('Errors                      : 1');
+    expect(formattedCli).toContain('Errors                      : 1 (errored cases are excluded from recall)');
     expect(formattedCli).toContain('200.0 tok/s');
-    expect(formattedCli).toContain(summaryPath);
-    expect(formattedCli).toContain(resultsPath);
+    expect(formattedCli).toContain('Output not written');
     expect(formattedCli).not.toContain('sk-topsecretvalue1234567890');
   });
 
-  it('redacts custom unprefixed options.secrets from written summary.md and results.json', async () => {
+  it('redacts custom unprefixed options.secrets from case errors and never writes a run that errored', async () => {
     const casesDir = createTempDir('preflight-bench-secret-cases-');
     const outDir = createTempDir('preflight-bench-secret-out-');
     const customSecret = 'my-opaque-unprefixed-bench-secret-9999';
@@ -956,6 +968,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
 
     const report = await runBench(
       {
+        commandSource: 'table',
         cwd: REPO_ROOT,
         casesDir,
         outDir,
@@ -974,6 +987,58 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     expect(report.cases[0]?.error).not.toContain(customSecret);
     expect(report.cases[0]?.error).toContain('[REDACTED]');
 
+    // [S1]: an errored run writes nothing, so the error text never reaches disk.
+    expect(report.writtenFiles).toBeUndefined();
+    expect(existsSync(path.join(outDir, 'summary.md'))).toBe(false);
+    expect(existsSync(path.join(outDir, 'results.json'))).toBe(false);
+  });
+
+  it('redacts custom unprefixed options.secrets from written summary.md and results.json', async () => {
+    const casesDir = createTempDir('preflight-bench-secret-ok-cases-');
+    const outDir = createTempDir('preflight-bench-secret-ok-out-');
+    const customSecret = 'my-opaque-unprefixed-bench-secret-9999';
+
+    writeFileSync(
+      path.join(casesDir, '01.json'),
+      JSON.stringify(makeSampleFailCase({ id: 'case-secret-redact-ok' })),
+      'utf8',
+    );
+
+    const mockClient: LlmClient = {
+      provider: 'custom',
+      baseUrl: `https://proxy.example.com/v1?x=${customSecret}`,
+      model: 'local-coder',
+      chatCompletion(): Promise<ChatCompletionResult> {
+        const payload: ThinkOutput = {
+          likely_failures: [],
+          affected_jobs: ['test'],
+          commands: ['npm run test-ci'],
+          notes: 'ok',
+        };
+        return Promise.resolve(makeMockCompletion(JSON.stringify(payload)));
+      },
+    };
+
+    const report = await runBench(
+      {
+        commandSource: 'table',
+        cwd: REPO_ROOT,
+        casesDir,
+        outDir,
+        secrets: [customSecret],
+      },
+      mockClient,
+      {
+        provider: 'custom',
+        model: 'local-coder',
+        baseUrl: `https://proxy.example.com/v1?x=${customSecret}`,
+      },
+    );
+
+    expect(report.metrics.errors).toBe(0);
+    expect(report.baseUrl).not.toContain(customSecret);
+    expect(report.baseUrl).toContain('[REDACTED]');
+
     const summaryDisk = readFileSync(
       report.writtenFiles?.summaryPath ?? '',
       'utf8',
@@ -988,7 +1053,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     expect(resultsDisk).toContain('[REDACTED]');
   });
 
-  it('writes valid parseable results.json when a case throws an error containing an Authorization header', async () => {
+  it('redacts an Authorization header in a case error and does not write the errored run', async () => {
     const casesDir = createTempDir('preflight-bench-auth-json-cases-');
     const outDir = createTempDir('preflight-bench-auth-json-out-');
 
@@ -1011,6 +1076,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
 
     const report = await runBench(
       {
+        commandSource: 'table',
         cwd: REPO_ROOT,
         casesDir,
         outDir,
@@ -1023,21 +1089,14 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
       },
     );
 
-    expect(report.writtenFiles?.resultsPath).toBe(
-      path.join(outDir, 'results.json'),
-    );
-    const resultsDisk = readFileSync(
-      report.writtenFiles?.resultsPath ?? '',
-      'utf8',
-    );
-    expect(resultsDisk).not.toContain('secret123');
-
-    const parsed = JSON.parse(resultsDisk) as typeof report;
-    expect(parsed.cases).toHaveLength(1);
-    expect(parsed.cases[0]?.error).toBe(
+    // [S1]: the errored run is not written; the error text is still redacted in memory.
+    expect(report.writtenFiles).toBeUndefined();
+    expect(existsSync(path.join(outDir, 'results.json'))).toBe(false);
+    expect(report.cases).toHaveLength(1);
+    expect(report.cases[0]?.error).toBe(
       'Upstream failed with Authorization: [REDACTED]',
     );
-    expect(parsed.cases[0]?.error).not.toContain('secret123');
+    expect(report.cases[0]?.error).not.toContain('secret123');
   });
 
   it('captures ThinkValidationError cleanly after 2 attempts without aborting subsequent cases', async () => {
@@ -1069,7 +1128,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     };
 
     const report = await runBench(
-      { cwd: REPO_ROOT, casesDir },
+      { commandSource: 'table', cwd: REPO_ROOT, casesDir },
       mockClient,
       {
         provider: 'ollama',
@@ -1128,6 +1187,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     // Default casesDir inside options.cwd -> relative POSIX 'bench/cases'
     const report = await runBench(
       {
+        commandSource: 'table',
         cwd: tempRepo,
         outDir: 'bench/results',
       },
@@ -1166,6 +1226,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     // Same directory as options.cwd -> '.'
     const dotReport = await runBench(
       {
+        commandSource: 'table',
         cwd: casesDir,
         casesDir: '.',
       },
@@ -1178,6 +1239,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     const otherCwd = createTempDir('preflight-bench-other-cwd-');
     const outsideReport = await runBench(
       {
+        commandSource: 'table',
         cwd: otherCwd,
         casesDir,
       },
@@ -1244,6 +1306,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
 
     const report = await runBench(
       {
+        commandSource: 'table',
         cwd: REPO_ROOT,
         casesDir,
         delayMs: 4200,
@@ -1271,6 +1334,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     const singleDelays: number[] = [];
     const singleReport = await runBench(
       {
+        commandSource: 'table',
         cwd: REPO_ROOT,
         casesDir,
         limit: 1,
@@ -1289,6 +1353,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
     const zeroDelays: number[] = [];
     const zeroReport = await runBench(
       {
+        commandSource: 'table',
         cwd: REPO_ROOT,
         casesDir,
         delayMs: 0,
@@ -1339,6 +1404,7 @@ describe('runBench, renderBenchSummaryMarkdown, and formatBenchReport', () => {
       await expect(
         runBench(
           {
+            commandSource: 'table',
             cwd: REPO_ROOT,
             casesDir,
             delayMs: invalidDelay,

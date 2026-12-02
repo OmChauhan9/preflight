@@ -387,28 +387,28 @@ describe('workflow YAML parser & loader', () => {
     ]);
   });
 
-  it('preserves 2-space-indented block scalars when - run: | appears directly on the sequence dash line', () => {
+  it('keeps block scalars indented past the run key when - run: | appears directly on the sequence dash line', () => {
     const yaml = [
-      'name: Two-Space Dash Run Block',
+      'name: Dash Run Block',
       'jobs:',
       '  verify:',
       '    runs-on: ubuntu-latest',
       '    steps:',
       '      - run: |',
-      '        npm test',
-      '        npm run lint',
+      '          npm test',
+      '          npm run lint',
       '      - name: Next step',
       '        run: npm run build',
       '  compact:',
       '    runs-on: ubuntu-latest',
       '    steps:',
       '    - run: |-',
-      '      # run unit tests',
-      '      npx vitest run \\',
-      '        test/gather.test.ts',
+      '        # run unit tests',
+      '        npx vitest run \\',
+      '          test/gather.test.ts',
       '    - run: >',
-      '      npx eslint',
-      '      src',
+      '        npx eslint',
+      '        src',
       '    - run: |',
       '        npm run typecheck',
       '      name: Four-space with sibling',
@@ -450,6 +450,34 @@ describe('workflow YAML parser & loader', () => {
         command: 'npm run typecheck',
       },
     ]);
+  });
+
+  it('fails closed on a block scalar whose content is not indented past the run key', () => {
+    // The old line parser accepted these (it measured the indent from the dash). They are
+    // not valid YAML: the content lines sit at the `run` key column, so js-yaml rejects the
+    // whole document and no command may be derived from it.
+    const yaml = [
+      'name: Two-Space Dash Run Block',
+      'jobs:',
+      '  verify:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - run: |',
+      '        npm test',
+      '        npm run lint',
+      '      - name: Next step',
+      '        run: npm run build',
+    ].join('\n');
+    expect(parseWorkflowYaml('.github/workflows/dash-run.yml', yaml)).toEqual([]);
+
+    const compact = [
+      'jobs:',
+      '  compact:',
+      '    steps:',
+      '    - run: |-',
+      '      npx vitest run',
+    ].join('\n');
+    expect(parseWorkflowYaml('.github/workflows/dash-run.yml', compact)).toEqual([]);
   });
 });
 
@@ -1168,6 +1196,14 @@ describe('git diff collection & gatherContext', () => {
     const dir = createTempDir('preflight-merge-base-mock-');
     const seenCalls: string[][] = [];
     const mergeBaseSha = '1234567890abcdef1234567890abcdef12345678';
+    // Flags that keep `git diff` output independent of user git config ([C9]).
+    const neutralFlags = [
+      '--no-color',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--src-prefix=a/',
+      '--dst-prefix=b/',
+    ];
 
     const mockWithMergeBase: GitExecFn = (args) => {
       seenCalls.push(args);
@@ -1193,8 +1229,14 @@ describe('git diff collection & gatherContext', () => {
     expect(res.baseRef).toBe('main');
     expect(res.changedFiles).toEqual(['src/a.ts', 'src/new.ts']);
     expect(seenCalls).toContainEqual(['merge-base', 'main', 'HEAD']);
-    expect(seenCalls).toContainEqual(['diff', mergeBaseSha, '--']);
-    expect(seenCalls).toContainEqual(['diff', '--name-status', mergeBaseSha, '--']);
+    expect(seenCalls).toContainEqual(['diff', mergeBaseSha, ...neutralFlags, '--']);
+    expect(seenCalls).toContainEqual([
+      'diff',
+      '--name-status',
+      mergeBaseSha,
+      ...neutralFlags,
+      '--',
+    ]);
 
     // Fallback to baseRef when merge-base throws
     const fallbackCalls: string[][] = [];
@@ -1221,8 +1263,8 @@ describe('git diff collection & gatherContext', () => {
     const fallbackRes = collectGitDiff({ cwd: dir, baseRef: 'main', gitExec: mockFallback });
     expect(fallbackRes.baseRef).toBe('main');
     expect(fallbackRes.changedFiles).toEqual(['src/fallback.ts']);
-    expect(fallbackCalls).toContainEqual(['diff', 'main', '--']);
-    expect(fallbackCalls).toContainEqual(['diff', '--name-status', 'main', '--']);
+    expect(fallbackCalls).toContainEqual(['diff', 'main', ...neutralFlags, '--']);
+    expect(fallbackCalls).toContainEqual(['diff', '--name-status', 'main', ...neutralFlags, '--']);
   });
 
   it('[R1-M4] skips symlinks escaping outside repo root in git diff synthesis and import graph', () => {

@@ -249,6 +249,8 @@ function makeBenchReport(
 ): BenchReport {
   const report: BenchReport = {
     mode: 'triage',
+    strategy: 'llm',
+    commandSource: 'workflows',
     provider: options.provider ?? meta.provider,
     model: options.model ?? meta.model,
     baseUrl: options.baseUrl ?? meta.baseUrl,
@@ -258,12 +260,19 @@ function makeBenchReport(
       totalCases: 2,
       failedCases: 1,
       passingCases: 1,
+      catchableFailing: 1,
+      uncatchableFailing: 0,
       caught: 1,
       commandCaught: 1,
       targetCaught: 1,
       missed: 0,
       falseAlarms: 0,
+      recall: 1,
+      falseAlarmRate: 0,
+      precision: 1,
       allowlistRefusals: 0,
+      noChecksRun: 0,
+      allowedCommandsProposed: 2,
       errors: options.errors ?? 0,
       medianWallMs: 215.4,
       p95WallMs: 310.2,
@@ -356,6 +365,7 @@ describe('preflight CLI bench command', () => {
       cwd: '/repo',
       think: false,
       secrets: [],
+      commandSource: 'workflows',
     });
     expect(output).toContain('ollama');
     expect(output).toContain('qwen2.5-coder:7b');
@@ -483,6 +493,7 @@ describe('preflight CLI bench command', () => {
       outDir: path.resolve('/workspace/app', 'bench/results'),
       think: true,
       secrets: ['test-groq-key'],
+      commandSource: 'workflows',
     });
     expect(captured.stderr).toEqual([]);
   });
@@ -500,7 +511,7 @@ describe('preflight CLI bench command', () => {
           '--cases-dir=cases-alt',
           '--case=pass-01-express-pr-7578',
           `--status=${status.toUpperCase()}`,
-          '--language=ts',
+          '--language=TypeScript',
           '--limit=10',
           '--out=out-dir',
           '--think',
@@ -525,11 +536,12 @@ describe('preflight CLI bench command', () => {
         casesDir: path.resolve('/repo', 'cases-alt'),
         caseId: 'pass-01-express-pr-7578',
         status,
-        language: 'ts',
+        language: 'typescript',
         limit: 10,
         outDir: path.resolve('/repo', 'out-dir'),
         think: true,
         secrets: [],
+        commandSource: 'workflows',
       });
       expect(captured.stderr).toEqual([]);
     }
@@ -560,6 +572,7 @@ describe('preflight CLI bench command', () => {
         delayMs: testCase.expectedDelayMs,
         think: false,
         secrets: [],
+        commandSource: 'workflows',
       });
       expect(captured.stderr).toEqual([]);
     }
@@ -1237,7 +1250,7 @@ describe('preflight CLI validation and secret redaction', () => {
     const customSecret = 'cli-bench-out-unprefixed-secret-8888';
     const captured = createCapturedIo();
     const code = await runCli(
-      ['bench', '--cases-dir', casesDir, '--out', outDir],
+      ['bench', '--baseline', 'table', '--cases-dir', casesDir, '--out', outDir],
       captured.io,
       {
         cwd: tempRoot,
@@ -1247,13 +1260,40 @@ describe('preflight CLI validation and secret redaction', () => {
           model: 'local-coder',
           baseUrl: `https://proxy.example.com/v1?x=${customSecret}`,
           chatCompletion: () =>
-            Promise.reject(new Error(`Upstream blew up with ${customSecret}`)),
+            Promise.resolve({
+              raw: {
+                id: 'chatcmpl-cli-bench',
+                model: 'local-coder',
+                choices: [
+                  {
+                    index: 0,
+                    message: {
+                      role: 'assistant',
+                      content: JSON.stringify({
+                        likely_failures: [],
+                        affected_jobs: ['test'],
+                        commands: ['npm run test-ci'],
+                        notes: 'ok',
+                      }),
+                    },
+                    finish_reason: 'stop',
+                  },
+                ],
+                usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+                time_info: null,
+              },
+              usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+              time_info: null,
+              wallTimeMs: 5,
+              status: 200,
+            }),
         }),
         runBenchFn: runBench,
       },
     );
 
-    expect(code).toBe(1);
+    // Only a run without errors writes files ([S1]); the base URL carries the secret.
+    expect(code).toBe(0);
     const summaryDisk = readFileSync(path.join(outDir, 'summary.md'), 'utf8');
     const resultsDisk = readFileSync(path.join(outDir, 'results.json'), 'utf8');
     expect(summaryDisk).not.toContain(customSecret);

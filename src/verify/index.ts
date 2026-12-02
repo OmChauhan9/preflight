@@ -3,10 +3,12 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { checkCommandAllowlist, hasPathTraversal } from './allowlist.js';
 import { executeCommand } from './runner.js';
+import { outputShowsZeroTestsRan } from './zero-tests.js';
 import {
   DEFAULT_MAX_COMMANDS,
   DEFAULT_MAX_OUTPUT_BYTES,
   DEFAULT_TIMEOUT_MS,
+  maxCommandsExceededReason,
   type CommandCheckResult,
   type RefusedCommand,
   type VerifyOptions,
@@ -20,6 +22,7 @@ export {
   DEFAULT_MAX_COMMANDS,
   DEFAULT_MAX_OUTPUT_BYTES,
   DEFAULT_TIMEOUT_MS,
+  maxCommandsExceededReason,
   type AllowlistDecision,
   type CheckAllowlistOptions,
   type CommandCheckResult,
@@ -41,6 +44,7 @@ export {
   tokenizeCommand,
 } from './allowlist.js';
 export { executeCommand, STRIPPED_CHILD_ENV_KEYS } from './runner.js';
+export { outputShowsZeroTestsRan } from './zero-tests.js';
 
 function isPathInsideRoot(rootDir: string, targetPath: string): boolean {
   const rel = relative(rootDir, targetPath);
@@ -131,6 +135,7 @@ export async function runVerify(
   const seenCommands = new Set<string>();
   const seenExecutions = new Set<string>();
   let executedCount = 0;
+  let passedCount = 0;
   let hasFailure = false;
 
   for (const command of candidateCommands) {
@@ -184,7 +189,7 @@ export async function runVerify(
     seenExecutions.add(executionKey);
 
     if (executedCount >= maxCommands) {
-      const reason = `Exceeded maximum commands per verify run (${maxCommands})`;
+      const reason = maxCommandsExceededReason(maxCommands);
       refusedCommands.push({ command, reason });
       results.push({
         command,
@@ -205,14 +210,19 @@ export async function runVerify(
     });
     executedCount += 1;
 
-    const status: 'passed' | 'failed' | 'timed_out' =
+    const exitedZero = execResult.exitCode === 0 && execResult.status === 'passed';
+    const status: 'passed' | 'failed' | 'timed_out' | 'no_tests_ran' =
       execResult.status === 'timed_out'
         ? 'timed_out'
-        : execResult.exitCode === 0 && execResult.status === 'passed'
-          ? 'passed'
-          : 'failed';
+        : !exitedZero
+          ? 'failed'
+          : outputShowsZeroTestsRan(execResult.stdout, execResult.stderr)
+            ? 'no_tests_ran'
+            : 'passed';
 
-    if (status !== 'passed') {
+    if (status === 'passed') {
+      passedCount += 1;
+    } else if (status !== 'no_tests_ran') {
       hasFailure = true;
     }
 
@@ -230,12 +240,13 @@ export async function runVerify(
   let verdict: VerifyVerdict;
   let verdictMessage: VerifyVerdictMessage;
 
-  if (executedCount === 0) {
-    verdict = 'no_checks_run';
-    verdictMessage = 'no allowlisted checks were executed';
-  } else if (hasFailure) {
+  if (hasFailure) {
     verdict = 'failed';
     verdictMessage = 'these checks failed';
+  } else if (executedCount === 0 || passedCount === 0) {
+    // Nothing ran, or everything that ran exited 0 without running a single test.
+    verdict = 'no_checks_run';
+    verdictMessage = 'no allowlisted checks were executed';
   } else {
     verdict = 'passed';
     verdictMessage = 'these checks passed';

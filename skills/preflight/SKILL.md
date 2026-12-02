@@ -48,7 +48,7 @@ Run this loop after making edits and before committing or pushing:
      ```
      (or `node dist/cli.js check`)
 3. Interpret the structured output and exit code factually:
-   - Exit code `0`: executed allowlisted checks passed (`"these checks passed"`) or no allowlisted checks needed to run (`"no allowlisted checks were executed"`).
+   - Exit code `0`: executed allowlisted checks passed (`"these checks passed"`, verdict `passed`, which needs at least one real pass), or verdict `no_checks_run` (`"no allowlisted checks were executed"`): none proposed, all refused, or every executed check exited `0` but its output said zero tests ran (status `no_tests_ran`). `no_checks_run` can happen even when files changed, so report it explicitly rather than as a pass.
    - Exit code `1`: at least one executed allowlisted check failed or timed out (`"these checks failed"`), or a CLI error occurred.
 4. If any check exits non-zero, inspect the failing command's `stdout`/`stderr`, fix the root cause in code, and re-run `preflight check --json` before committing or pushing.
 5. Display `stdout`, `stderr` (if any), and the exit code **verbatim**:

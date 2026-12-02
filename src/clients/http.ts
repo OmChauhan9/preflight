@@ -146,6 +146,28 @@ export class LlmHttpError extends Error {
   }
 }
 
+// `user:pass@` in front of the host of a URL (scheme optional, so a mistyped
+// `user:pass@host/v1` is caught too). Stops at the first `/`, `?` or `#`.
+const URL_USERINFO_RE = /^(?:(?:[a-z][a-z0-9+.-]*:)?\/\/)?([^\s/?#]*)@/i;
+const URL_USERINFO_IN_TEXT_RE = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi;
+
+/**
+ * True when a base URL embeds credentials (`https://user:pass@host/v1`). `fetch` refuses
+ * such URLs, so they can never work and must not be echoed anywhere.
+ */
+export function hasUrlCredentials(url: string): boolean {
+  return URL_USERINFO_RE.test(url.trim());
+}
+
+function urlCredentialSecrets(url: string): string[] {
+  const userinfo = URL_USERINFO_RE.exec(url.trim())?.[1];
+  if (userinfo === undefined || userinfo.length === 0) {
+    return [];
+  }
+  const password = userinfo.includes(':') ? userinfo.slice(userinfo.indexOf(':') + 1) : '';
+  return password.length > 0 ? [userinfo, password] : [userinfo];
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -180,6 +202,7 @@ export function redactSecrets(
     /(?<![A-Za-z0-9_-])(?:(?:csk|sk)-|gsk_|AIza)[A-Za-z0-9_-]{8,}/g,
     '[REDACTED]',
   );
+  sanitized = sanitized.replace(URL_USERINFO_IN_TEXT_RE, '$1');
 
   return sanitized;
 }
@@ -454,11 +477,32 @@ export async function postChatCompletion(
   }
 
   const body = JSON.stringify(payload);
-  const secrets = apiKey ? [apiKey] : [];
+  const secrets = [...(apiKey ? [apiKey] : []), ...urlCredentialSecrets(baseUrl)];
 
   return queue.enqueue(async () => {
     const startMs = performance.now();
     const requestSignal = createRequestSignal(params.timeoutMs, params.request.signal);
+
+    const timeoutError = (): LlmHttpError =>
+      new LlmHttpError(`${params.provider} request timed out after ${params.timeoutMs}ms`, {
+        provider: params.provider,
+      });
+
+    // Reads a response body. A timeout that fires while the body is still streaming
+    // aborts the read; that must surface as a timeout, not as an empty body (which would
+    // be reported as invalid JSON, an HTTP error, or trigger a pointless retry).
+    const readBody = async (response: Response): Promise<string> => {
+      let text = '';
+      try {
+        text = await response.text();
+      } catch {
+        text = '';
+      }
+      if (requestSignal.didTimeout()) {
+        throw timeoutError();
+      }
+      return text;
+    };
 
     try {
       for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
@@ -487,7 +531,7 @@ export async function postChatCompletion(
         }
 
         if (response.status === 429 || response.status === 503) {
-          const rawBody = await response.text().catch(() => '');
+          const rawBody = await readBody(response);
           const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'));
 
           if (attempt < maxRetries) {
@@ -539,7 +583,7 @@ export async function postChatCompletion(
           });
         }
 
-        const rawText = await response.text().catch(() => '');
+        const rawText = await readBody(response);
 
         if (!response.ok) {
           const safeBody = redactSecrets(truncateSnippet(rawText), secrets);

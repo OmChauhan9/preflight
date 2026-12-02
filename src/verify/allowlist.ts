@@ -1,5 +1,6 @@
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import {
+  dirname,
   isAbsolute,
   posix as posixPath,
   relative,
@@ -12,6 +13,7 @@ import type {
   TokenizeResult,
   VerifyWorkflowCommand,
 } from './types.js';
+import { neverRunLocallyReason } from './never-run.js';
 
 const UNQUOTED_FORBIDDEN_CHARS: ReadonlySet<string> = new Set([
   ';',
@@ -63,6 +65,8 @@ const SHELL_BUILTINS: ReadonlySet<string> = new Set([
   'declare',
   'trap',
   ':',
+  'builtin',
+  'command',
 ]);
 
 const DISALLOWED_BARE_ACTION_WORDS: ReadonlySet<string> = new Set([
@@ -687,7 +691,10 @@ const SAFE_STANDALONE_FLAGS: ReadonlySet<string> = new Set([
   '--no-warn-ignored',
 ]);
 
-const SAFE_PATTERN_VALUE_FLAGS: ReadonlySet<string> = new Set([
+// Test-name filters. A filter that matches no test runs zero tests and (for vitest, jest,
+// mocha, node --test) still exits 0, which Preflight would report as "these checks
+// passed". They are only accepted when the CI command carries the same flag and value.
+const TEST_NAME_FILTER_FLAGS: ReadonlySet<string> = new Set([
   '-t',
   '--testNamePattern',
   '--test-name-pattern',
@@ -698,6 +705,19 @@ const SAFE_PATTERN_VALUE_FLAGS: ReadonlySet<string> = new Set([
 ]);
 
 const PYTEST_ONLY_PATTERN_VALUE_FLAGS: ReadonlySet<string> = new Set(['-m']);
+
+// Boolean flags that are not otherwise modelled. In a CI command such as
+// `vitest run --coverage test` the word after them is a positional, not their value, so
+// the baseline must not record it as a flag/value pair (that would stop the CI command
+// from ever being scoped to a file). Deliberately tiny: reinterpreting an unknown flag
+// this way would let a path-valued flag (--config, --workspace, ...) take any repo file.
+const KNOWN_BOOLEAN_BASELINE_FLAGS: ReadonlySet<string> = new Set([
+  '--coverage',
+  '--passWithNoTests',
+  '--pass-with-no-tests',
+  '--forceExit',
+  '--detectOpenHandles',
+]);
 
 const SAFE_PATH_PATTERN_FLAGS: ReadonlySet<string> = new Set([
   '--testPathPattern',
@@ -797,6 +817,65 @@ const SAFE_ENUM_VALUE_FLAGS: ReadonlyMap<string, ReadonlySet<string>> = new Map(
     new Set(['compact', 'stylish', 'json', 'unix', 'concise', 'full', 'grouped', 'github', 'text']),
   ],
 ]);
+
+// Runners that execute (import/require) every file path they are given, so a scoped
+// positional must look like a test: `node --test scripts/release.cjs` or
+// `pytest scripts/build.py` would otherwise run an arbitrary repo script.
+const FILE_EXECUTING_TEST_RUNNER_TOOLS: ReadonlySet<string> = new Set([
+  'pytest',
+  'py.test',
+  'unittest',
+  'doctest',
+  'nose2',
+  'nosetests',
+  'mocha',
+  'tape',
+  'tap',
+  'ava',
+  'uvu',
+  'jasmine',
+]);
+// Filter-style runners: a positional only selects among discovered test files. When it
+// selects none, `passWithNoTests` (a CLI flag, or a setting in vitest.config.*,
+// jest.config.* or package.json "jest" that Preflight cannot see from the CI command)
+// makes the run exit 0, so a non-test positional would be reported as "passed". Their
+// positionals must therefore look like tests too, except in the modes below.
+const FILTER_TEST_RUNNER_TOOLS: ReadonlySet<string> = new Set(['vitest', 'jest']);
+// Modes of those runners whose positionals are source files whose related tests are run.
+// A file with no related test still exits 0 under passWithNoTests; runVerify catches that
+// from the output (see zero-tests.ts).
+const RELATED_SOURCE_FILE_SUBCOMMANDS: ReadonlySet<string> = new Set(['related']);
+const RELATED_SOURCE_FILE_FLAGS: ReadonlySet<string> = new Set([
+  '--findRelatedTests',
+  '--find-related-tests',
+]);
+const PACKAGE_MANAGERS_WITH_TEST_SCRIPTS: ReadonlySet<string> = new Set([
+  'npm',
+  'pnpm',
+  'yarn',
+  'bun',
+]);
+// `tsc`/`vue-tsc` ignore tsconfig.json whenever file arguments are given, so a file-scoped
+// run checks different options than CI and its exit code proves nothing. Package scripts
+// that (almost certainly) wrap tsc forward extra arguments to it. Commands with these
+// signatures may only repeat the CI arguments exactly.
+const TYPECHECK_SCRIPT_NAME_RE =
+  /(?:^|[:_.-])(?:type-?check|check-?types?|types|tsc|vue-tsc)(?:$|[:_.-])/i;
+// With these flags in the CI command a run that selects no test at all still exits 0, so
+// narrowing it to a path that is not a test would be reported as "these checks passed".
+const PASS_WITH_NO_TESTS_FLAGS: ReadonlySet<string> = new Set([
+  '--passWithNoTests',
+  '--pass-with-no-tests',
+]);
+const TEST_SCRIPT_NAME_RE = /^test(?:[:._-].*)?$/i;
+const TEST_FILE_NAME_PATTERNS: readonly RegExp[] = [
+  /\.(?:test|spec)\.[^./]+$/i,
+  /^test_.*\.py$/i,
+  /_test\.py$/i,
+  /[_-]spec\.[^./]+$/i,
+  /[A-Za-z0-9]Spec\.[^./]+$/,
+];
+const TEST_DIR_NAMES: ReadonlySet<string> = new Set(['test', 'tests', '__tests__', 'spec']);
 
 interface ParsedSignature {
   signature: string[];
@@ -1669,7 +1748,6 @@ function parseCdTarget(
     target.length === 0 ||
     target === '-' ||
     target.startsWith('-') ||
-    hasPathTraversal(target) ||
     isAbsoluteOrHomePath(target) ||
     URL_SCHEME_RE.test(target) ||
     target.includes('\\')
@@ -1677,6 +1755,8 @@ function parseCdTarget(
     return { ok: false };
   }
 
+  // `..` segments are allowed here: combineRelativeWorkingDirectory normalises the result
+  // and refuses it when it would leave the repository.
   return { ok: true, dir: target };
 }
 
@@ -1685,7 +1765,6 @@ function combineRelativeWorkingDirectory(
   nextDir: string,
 ): string | null {
   if (
-    hasPathTraversal(nextDir) ||
     isAbsoluteOrHomePath(nextDir) ||
     URL_SCHEME_RE.test(nextDir) ||
     nextDir.includes('\\')
@@ -1724,6 +1803,132 @@ function combineRelativeWorkingDirectory(
   return normalized;
 }
 
+type BaselineSegmentAnalysis =
+  | { kind: 'command'; tokens: string[] }
+  | { kind: 'ignore' }
+  | { kind: 'cd'; workingDirectory: string | undefined }
+  | { kind: 'stop' };
+
+// A `cd`/`pushd`/`popd` only changes directory when it is the command being run: at the
+// start of the text, after a separator (`;` `&` `|` `{` `!`), or after a shell keyword
+// (`then`, `do`, ...), optionally behind `VAR=value` assignments and the `builtin`,
+// `command` and `eval` prefixes (`builtin cd frontend` changes directory too).
+// `echo Now cd into the app` and `npm run cd` merely mention the word.
+const CD_COMMAND_POSITION_SOURCE =
+  '(?:^|[;&|{!]|\\b(?:then|do|else|elif|if|while|until|time)\\b)\\s*' +
+  '(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*(?:(?:builtin|command|eval)\\s+)*' +
+  '(?:cd|pushd|popd)(?=$|[\\s;&|])';
+const CD_PREFIX_BUILTINS: ReadonlySet<string> = new Set(['builtin', 'command']);
+const DIRECTORY_CHANGE_WORDS: ReadonlySet<string> = new Set(['cd', 'pushd', 'popd']);
+const QUOTED_TEXT_RE = /'[^']*'|"(?:[^"\\]|\\.)*"/g;
+
+function withoutQuotedText(text: string): string {
+  return text.replace(QUOTED_TEXT_RE, ' ');
+}
+
+function hasCdInCommandPosition(text: string): boolean {
+  return new RegExp(CD_COMMAND_POSITION_SOURCE).test(withoutQuotedText(text));
+}
+
+/**
+ * Classifies one `&&`-separated segment of a workflow command. `stop` means a directory
+ * change we cannot model (unsafe `cd`, `pushd`, `popd`): nothing after it in the same
+ * shell may be trusted to run where we think it does.
+ */
+function analyzeBaselineSegment(
+  segment: string,
+  currentWorkingDir: string | undefined,
+): BaselineSegmentAnalysis {
+  const tokenized = tokenizeCommand(segment);
+  if (!tokenized.ok) {
+    return hasCdInCommandPosition(segment) ? { kind: 'stop' } : { kind: 'ignore' };
+  }
+  let envFree = stripLeadingEnvTokens(tokenized.tokens);
+  // `builtin cd x` and `command cd x` run the cd builtin itself.
+  let prefixEnd = 0;
+  while (CD_PREFIX_BUILTINS.has(envFree[prefixEnd] ?? '')) {
+    prefixEnd += 1;
+  }
+  if (prefixEnd > 0 && DIRECTORY_CHANGE_WORDS.has(envFree[prefixEnd] ?? '')) {
+    envFree = envFree.slice(prefixEnd);
+  }
+  const head = envFree[0];
+  if (head === undefined) {
+    return { kind: 'ignore' };
+  }
+
+  // `eval` re-parses its arguments as shell code, so a cd inside it cannot be modelled.
+  if (head === 'eval' && envFree.some((token) => /\b(?:cd|pushd|popd)\b/.test(token))) {
+    return { kind: 'stop' };
+  }
+
+  if (head === 'cd') {
+    const cdParsed = parseCdTarget(envFree);
+    if (!cdParsed.ok) {
+      return { kind: 'stop' };
+    }
+    const combined = combineRelativeWorkingDirectory(currentWorkingDir, cdParsed.dir);
+    if (combined === null) {
+      return { kind: 'stop' };
+    }
+    return { kind: 'cd', workingDirectory: combined === '.' ? undefined : combined };
+  }
+
+  if (head === 'pushd' || head === 'popd') {
+    return { kind: 'stop' };
+  }
+
+  if (SHELL_BUILTINS.has(head)) {
+    return { kind: 'ignore' };
+  }
+
+  return { kind: 'command', tokens: envFree };
+}
+
+function countCdWords(text: string): number {
+  return Array.from(
+    withoutQuotedText(text).matchAll(new RegExp(CD_COMMAND_POSITION_SOURCE, 'g')),
+  ).length;
+}
+
+export type WorkingDirectoryAfter =
+  | { ok: true; workingDirectory: string | undefined }
+  | { ok: false };
+
+/**
+ * Computes the working directory a shell is left in after running `command`, starting
+ * from `startDir` (undefined = repository root). Used to carry `cd` across the lines of a
+ * single `run:` block. Returns `ok: false` when the directory cannot be determined
+ * safely, in which case the caller must not trust any later line of the same block.
+ */
+export function workingDirectoryAfterCommand(
+  command: string,
+  startDir: string | undefined,
+): WorkingDirectoryAfter {
+  let currentDir = startDir;
+  let handledCdWords = 0;
+
+  for (const segment of splitBaselineSegments(command)) {
+    const analysis = analyzeBaselineSegment(segment, currentDir);
+    if (analysis.kind === 'stop') {
+      return { ok: false };
+    }
+    if (analysis.kind === 'cd') {
+      handledCdWords += 1;
+      currentDir = analysis.workingDirectory;
+    }
+  }
+
+  // splitBaselineSegments stops reading a line at `;`, `|`, `>` or `<`. A cd/pushd/popd
+  // hiding behind one of those (or inside `{ }`, `if`, ...) is invisible above, so its
+  // presence anywhere in the raw command means we cannot know where the shell ends up.
+  if (countCdWords(command) !== handledCdWords) {
+    return { ok: false };
+  }
+
+  return { ok: true, workingDirectory: currentDir };
+}
+
 function parseWorkflowBaselines(
   workflowCommands: readonly VerifyWorkflowCommand[],
 ): ParsedBaseline[] {
@@ -1734,43 +1939,19 @@ function parseWorkflowBaselines(
     let currentWorkingDir: string | undefined = wf.workingDirectory;
 
     for (const segment of segments) {
-      const tokenized = tokenizeCommand(segment);
-      if (!tokenized.ok) {
-        if (/(?:^|\s)(?:cd|pushd|popd)(?:\s|$)/.test(segment)) {
-          break;
-        }
-        continue;
-      }
-      const envFree = stripLeadingEnvTokens(tokenized.tokens);
-      const head = envFree[0];
-      if (head === undefined) {
-        continue;
-      }
-
-      if (head === 'cd') {
-        const cdParsed = parseCdTarget(envFree);
-        if (!cdParsed.ok) {
-          break;
-        }
-        const combined = combineRelativeWorkingDirectory(
-          currentWorkingDir,
-          cdParsed.dir,
-        );
-        if (combined === null) {
-          break;
-        }
-        currentWorkingDir = combined === '.' ? undefined : combined;
-        continue;
-      }
-
-      if (head === 'pushd' || head === 'popd') {
+      const analysis = analyzeBaselineSegment(segment, currentWorkingDir);
+      if (analysis.kind === 'stop') {
         break;
       }
-
-      if (SHELL_BUILTINS.has(head)) {
+      if (analysis.kind === 'ignore') {
+        continue;
+      }
+      if (analysis.kind === 'cd') {
+        currentWorkingDir = analysis.workingDirectory;
         continue;
       }
 
+      const envFree = analysis.tokens;
       const parsed = parseCommandSignature(envFree);
       if (parsed.signature.length === 0) {
         continue;
@@ -1856,14 +2037,32 @@ function isToolAllowedPatternValueFlag(
   flagName: string,
   signature: readonly string[],
 ): boolean {
-  if (flagName === '-t' && isTscSignature(signature)) {
+  return (
+    PYTEST_ONLY_PATTERN_VALUE_FLAGS.has(flagName) && isPytestSignature(signature)
+  );
+}
+
+function isMochaSignature(signature: readonly string[]): boolean {
+  return signature.some(
+    (token) => posixPath.basename(token.replace(/\\/g, '/')) === 'mocha',
+  );
+}
+
+function isTestNameFilterFlag(
+  flagName: string,
+  signature: readonly string[],
+): boolean {
+  if (isTscSignature(signature)) {
     return false;
   }
   return (
-    SAFE_PATTERN_VALUE_FLAGS.has(flagName) ||
-    (PYTEST_ONLY_PATTERN_VALUE_FLAGS.has(flagName) &&
-      isPytestSignature(signature))
+    TEST_NAME_FILTER_FLAGS.has(flagName) ||
+    (flagName === '-f' && isMochaSignature(signature))
   );
+}
+
+function testNameFilterRefusal(flagName: string): string {
+  return `Test-name filter flag "${flagName}" is not allowed unless the same flag and value appear in the CI workflow command (a filter that matches no test runs zero tests and still exits 0)`;
 }
 
 function validateFlagValue(
@@ -2046,11 +2245,242 @@ function formatRequiredFlagPositionNote(
   return '';
 }
 
+function isFilterTestRunnerSignature(signature: readonly string[]): boolean {
+  return signature.some((token) =>
+    FILTER_TEST_RUNNER_TOOLS.has(posixPath.basename(token.replace(/\\/g, '/'))),
+  );
+}
+
+function takesRelatedSourceFiles(
+  signature: readonly string[],
+  extraArgs: readonly string[],
+): boolean {
+  return (
+    signature.some((token) => RELATED_SOURCE_FILE_SUBCOMMANDS.has(token)) ||
+    extraArgs.some((arg) => RELATED_SOURCE_FILE_FLAGS.has(arg.split('=')[0] ?? arg))
+  );
+}
+
+function isFileExecutingTestRunnerSignature(signature: readonly string[]): boolean {
+  for (let i = 0; i < signature.length; i += 1) {
+    const token = signature[i];
+    if (token === undefined) {
+      continue;
+    }
+    const base = posixPath.basename(token.replace(/\\/g, '/'));
+    if (FILE_EXECUTING_TEST_RUNNER_TOOLS.has(base)) {
+      return true;
+    }
+    const previous = signature[i - 1];
+    if (token === '--test' && previous !== undefined && isNodeBinary(previous)) {
+      return true;
+    }
+  }
+
+  const first = signature[0];
+  if (first === undefined) {
+    return false;
+  }
+  if (posixPath.basename(first.replace(/\\/g, '/')) === 'deno' && signature[1] === 'test') {
+    return true;
+  }
+  if (PACKAGE_MANAGERS_WITH_TEST_SCRIPTS.has(first)) {
+    return signature.slice(1).some((token) => TEST_SCRIPT_NAME_RE.test(token));
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------------
+// package.json awareness: `npm run build src/a.ts` appends `src/a.ts` to whatever the
+// script runs. If that is `tsc`, the file argument makes tsc ignore tsconfig.json.
+// ---------------------------------------------------------------------------------
+
+const MAX_PACKAGE_JSON_BYTES = 1024 * 1024;
+const MAX_SCRIPT_NESTING = 10;
+const TSC_IN_SCRIPT_RE = /(?:^|[\s;&|(/\\'"=:])(?:vue-)?tsc(?=$|[\s;&|)'"\\])/;
+const FILTER_TEST_RUNNER_IN_SCRIPT_RE = /(?:^|[\s;&|(/\\'"=:])(?:vitest|jest)(?=$|[\s;&|)'"\\])/;
+const NESTED_SCRIPT_RE =
+  /\b(?:npm|pnpm|yarn|bun)(?:\s+-{1,2}[\w-]+)*\s+(?:(?:run|run-script)(?:\s+-{1,2}[\w-]+)*\s+)?([A-Za-z0-9:_.-]+)/g;
+
+type PackageScriptKind = 'tsc' | 'test-runner' | 'unknown' | 'clean';
+
+/** The package.json script a package-manager command invokes, when that is unambiguous. */
+function packageScriptName(tokens: readonly string[]): string | null {
+  const [first, second, third] = tokens;
+  if (first === 'npm') {
+    if (second === 'run' || second === 'run-script') {
+      return third !== undefined && !third.startsWith('-') ? third : null;
+    }
+    return second === 'test' || second === 't' || second === 'tst' ? 'test' : null;
+  }
+  if (first === 'pnpm' || first === 'yarn') {
+    if (second === 'run') {
+      return third !== undefined && !third.startsWith('-') ? third : null;
+    }
+    return second !== undefined && PACKAGE_MANAGER_SCOPEABLE_SCRIPTS.has(second)
+      ? second
+      : null;
+  }
+  if (first === 'bun' && second === 'run') {
+    return third !== undefined && !third.startsWith('-') ? third : null;
+  }
+  return null;
+}
+
+/**
+ * The `scripts` of the package.json npm would use from `startDir`: the nearest one,
+ * searching up to the repository root. Null when it is missing, too large, unparseable,
+ * or has no `scripts` object.
+ */
+function readNearestPackageScripts(
+  startDir: string,
+  repoRoot: string,
+): Record<string, unknown> | null {
+  let dir = startDir;
+  for (;;) {
+    const manifest = resolve(dir, 'package.json');
+    if (existsSync(manifest)) {
+      try {
+        if (statSync(manifest).size > MAX_PACKAGE_JSON_BYTES) {
+          return null;
+        }
+        const parsed: unknown = JSON.parse(readFileSync(manifest, 'utf8'));
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          return null;
+        }
+        const scripts = (parsed as { scripts?: unknown }).scripts;
+        if (typeof scripts !== 'object' || scripts === null || Array.isArray(scripts)) {
+          return null;
+        }
+        return scripts as Record<string, unknown>;
+      } catch {
+        return null;
+      }
+    }
+    const parent = dirname(dir);
+    if (dir === repoRoot || parent === dir || !isPathInsideDir(repoRoot, parent)) {
+      return null;
+    }
+    dir = parent;
+  }
+}
+
+function scriptInvokes(
+  scripts: Record<string, unknown>,
+  name: string,
+  toolRe: RegExp,
+  seen: Set<string>,
+  depth: number,
+): boolean {
+  if (depth > MAX_SCRIPT_NESTING) {
+    return true;
+  }
+  if (seen.has(name)) {
+    return false;
+  }
+  seen.add(name);
+
+  const body = scripts[name];
+  if (typeof body !== 'string') {
+    return false;
+  }
+  if (toolRe.test(body)) {
+    return true;
+  }
+  for (const match of body.matchAll(NESTED_SCRIPT_RE)) {
+    const nested = match[1];
+    if (nested !== undefined && scriptInvokes(scripts, nested, toolRe, seen, depth + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function classifyPackageScript(
+  scripts: Record<string, unknown> | null,
+  name: string,
+): PackageScriptKind {
+  if (scripts === null || typeof scripts[name] !== 'string') {
+    return 'unknown';
+  }
+  if (scriptInvokes(scripts, name, TSC_IN_SCRIPT_RE, new Set<string>(), 0)) {
+    return 'tsc';
+  }
+  return scriptInvokes(scripts, name, FILTER_TEST_RUNNER_IN_SCRIPT_RE, new Set<string>(), 0)
+    ? 'test-runner'
+    : 'clean';
+}
+
+function isExactArgsOnlySignature(signature: readonly string[]): boolean {
+  if (signature.some((token) => isTscToolToken(token))) {
+    return true;
+  }
+  const first = signature[0];
+  return (
+    first !== undefined &&
+    PACKAGE_MANAGERS_WITH_TEST_SCRIPTS.has(first) &&
+    signature.slice(1).some((token) => TYPECHECK_SCRIPT_NAME_RE.test(token))
+  );
+}
+
+/**
+ * True when a scoped positional names a test file or a test directory: `*.test.*`,
+ * `*.spec.*`, `*_spec.*`, `*-spec.*`, `*Spec.*`, `test_*.py`, `*_test.py`, anything under
+ * `test/`, `tests/`, `__tests__/`, `spec/`, or such a directory itself.
+ */
+function looksLikeTestTarget(
+  arg: string,
+  pathContext: ScopedPathContext | null,
+): boolean {
+  const target = stripScopedTargetSuffixes(arg).replace(/^(?:\.\/)+/, '');
+  const segments = target.split('/').filter((seg) => seg.length > 0 && seg !== '.');
+  const base = segments[segments.length - 1];
+  if (base === undefined) {
+    return false;
+  }
+
+  if (TEST_FILE_NAME_PATTERNS.some((pattern) => pattern.test(base))) {
+    return true;
+  }
+  if (segments.slice(0, -1).some((seg) => TEST_DIR_NAMES.has(seg))) {
+    return true;
+  }
+  if (TEST_DIR_NAMES.has(base)) {
+    if (pathContext === null) {
+      return true;
+    }
+    try {
+      return statSync(resolve(pathContext.effectiveCwd, target)).isDirectory();
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+// A test-path pattern selects test files just like a positional, so it obeys the same rule.
+function testPathPatternError(
+  flagName: string,
+  value: string,
+  requireTestTargets: boolean,
+  pathContext: ScopedPathContext | null,
+): string | null {
+  if (
+    !requireTestTargets ||
+    !SAFE_PATH_PATTERN_FLAGS.has(flagName) ||
+    looksLikeTestTarget(value, pathContext)
+  ) {
+    return null;
+  }
+  return `Value "${value}" for "${flagName}" does not look like a test file or directory (a pattern that matches no test can still exit 0)`;
+}
+
 function validateScopedArguments(
   candidateExtraArgs: readonly string[],
   baselineExtraArgs: readonly string[],
   signature: readonly string[],
   pathContext: ScopedPathContext | null,
+  options: { forbidNewPositionals?: string; requireTestTargets?: boolean } = {},
 ): string | null {
   const baselineStandaloneFlags = new Map<string, BaselineFlagEntry>();
   const baselineDangerousStandaloneFlags = new Map<string, BaselineFlagEntry>();
@@ -2078,11 +2508,14 @@ function validateScopedArguments(
       }
       const next = baselineExtraArgs[i + 1];
       const isKnownBooleanOnly =
-        SAFE_STANDALONE_FLAGS.has(tok) &&
-        (!isSafeValueFlag(tok, signature) ||
-          next === undefined ||
-          next.startsWith('-') ||
-          validateFlagValue(tok, next, signature) !== null);
+        (SAFE_STANDALONE_FLAGS.has(tok) &&
+          (!isSafeValueFlag(tok, signature) ||
+            next === undefined ||
+            next.startsWith('-') ||
+            validateFlagValue(tok, next, signature) !== null)) ||
+        (KNOWN_BOOLEAN_BASELINE_FLAGS.has(tok) &&
+          next !== 'true' &&
+          next !== 'false');
       if (isKnownBooleanOnly) {
         baselineStandaloneFlags.set(
           scopedFlagKey(baselineDoubleDashDepth, tok),
@@ -2125,6 +2558,14 @@ function validateScopedArguments(
   }
 
   const maxAllowedDoubleDashCount = Math.max(baselineDoubleDashDepth, 1);
+  const requireTestTargets =
+    options.requireTestTargets === true ||
+    isFileExecutingTestRunnerSignature(signature) ||
+    (isFilterTestRunnerSignature(signature) &&
+      !takesRelatedSourceFiles(signature, [...baselineExtraArgs, ...candidateExtraArgs])) ||
+    baselineExtraArgs.some((arg) =>
+      PASS_WITH_NO_TESTS_FLAGS.has(arg.split('=')[0] ?? arg),
+    );
 
   const seenStandaloneFlags = new Set<string>();
   const seenEqFlags = new Set<string>();
@@ -2170,12 +2611,19 @@ function validateScopedArguments(
         if (DANGEROUS_FLAGS.has(flagName)) {
           return `Disallowed dangerous flag "${flagName}" (not present verbatim in CI workflow command)`;
         }
+        if (isTestNameFilterFlag(flagName, signature)) {
+          return testNameFilterRefusal(flagName);
+        }
         if (!isSafeValueFlag(flagName, signature)) {
           return `Disallowed flag "${flagName}" (not present in CI workflow command or scoping allowlist)`;
         }
         const valueError = validateFlagValue(flagName, flagVal, signature);
         if (valueError !== null) {
           return valueError;
+        }
+        const patternError = testPathPatternError(flagName, flagVal, requireTestTargets, pathContext);
+        if (patternError !== null) {
+          return patternError;
         }
         continue;
       }
@@ -2191,6 +2639,9 @@ function validateScopedArguments(
       }
       if (DANGEROUS_FLAGS.has(arg)) {
         return `Disallowed dangerous flag "${arg}" (not present verbatim in CI workflow command)`;
+      }
+      if (isTestNameFilterFlag(arg, signature)) {
+        return testNameFilterRefusal(arg);
       }
 
       if (SAFE_STANDALONE_FLAGS.has(arg)) {
@@ -2214,6 +2665,10 @@ function validateScopedArguments(
         if (valueError !== null) {
           return valueError;
         }
+        const patternError = testPathPatternError(arg, next, requireTestTargets, pathContext);
+        if (patternError !== null) {
+          return patternError;
+        }
         i += 1;
         continue;
       }
@@ -2227,9 +2682,17 @@ function validateScopedArguments(
       continue;
     }
 
+    if (options.forbidNewPositionals !== undefined) {
+      return options.forbidNewPositionals.replace('%ARG%', arg);
+    }
+
     const pathError = validateSafeRepoRelativePath(arg);
     if (pathError !== null) {
       return pathError;
+    }
+
+    if (requireTestTargets && !looksLikeTestTarget(arg, pathContext)) {
+      return `Positional "${arg}" does not look like a test file or directory (this test command either executes the files it is given or can select zero tests and still exit 0; allowed: *.test.*, *.spec.*, *_spec.*, *-spec.*, *Spec.*, test_*.py, *_test.py, or paths under test/, tests/, __tests__/, spec/ unless verbatim in the CI workflow command)`;
     }
 
     if (pathContext !== null) {
@@ -2426,6 +2889,11 @@ export function checkCommandAllowlist(
     return { allowed: false, reason: 'Command is empty' };
   }
 
+  const neverRunReason = neverRunLocallyReason(candidateTokens);
+  if (neverRunReason !== null) {
+    return { allowed: false, reason: neverRunReason };
+  }
+
   if (ENV_ASSIGNMENT_RE.test(binary)) {
     return {
       allowed: false,
@@ -2546,11 +3014,47 @@ export function checkCommandAllowlist(
     }
 
     const baselineExtraArgs = baseline.tokens.slice(baseline.consumed);
+    if (
+      isExactArgsOnlySignature(baseline.signature) &&
+      !arraysEqual(candidateExtraArgs, baselineExtraArgs)
+    ) {
+      if (firstValidationError === null) {
+        firstValidationError = `Command "${candidateParsed.signature.join(' ')}" is a type check that ignores tsconfig.json when given file arguments; it must repeat the CI command's arguments exactly`;
+      }
+      continue;
+    }
+    // Package scripts forward extra arguments to whatever they run. Read the script from
+    // package.json (only possible when the repository is on disk): a script that runs tsc
+    // must repeat the CI arguments exactly, and a script whose body cannot be read gets no
+    // new positionals at all.
+    let scriptKind: PackageScriptKind = 'clean';
+    const scriptName = packageScriptName(baseline.tokens);
+    if (scriptName !== null && baselinePathCheck.pathContext !== null) {
+      scriptKind = classifyPackageScript(
+        readNearestPackageScripts(
+          baselinePathCheck.pathContext.realEffectiveCwd,
+          baselinePathCheck.pathContext.realRepoRoot,
+        ),
+        scriptName,
+      );
+    }
+    if (scriptKind === 'tsc' && !arraysEqual(candidateExtraArgs, baselineExtraArgs)) {
+      if (firstValidationError === null) {
+        firstValidationError = `Package script "${scriptName ?? ''}" runs tsc, which ignores tsconfig.json when given file arguments; it must repeat the CI command's arguments exactly`;
+      }
+      continue;
+    }
+
     const validationError = validateScopedArguments(
       candidateExtraArgs,
       baselineExtraArgs,
       baseline.signature,
       baselinePathCheck.pathContext,
+      scriptKind === 'unknown'
+        ? {
+            forbidNewPositionals: `Cannot verify positional "%ARG%": the body of package script "${scriptName ?? ''}" could not be read from package.json (missing, unparseable, or not a script), and it may forward the argument to tsc or run it as code`,
+          }
+        : { requireTestTargets: scriptKind === 'test-runner' },
     );
     if (validationError === null) {
       return buildAllowedDecision(candidateTokens, baseline, cwdContext);
