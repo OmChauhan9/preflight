@@ -1,0 +1,3094 @@
+{
+  "mode": "triage",
+  "strategy": "no-llm-baseline",
+  "commandSource": "workflows",
+  "provider": "none",
+  "model": "no-llm-baseline",
+  "baseUrl": "",
+  "runTimestamp": "2026-12-15T03:42:40.725Z",
+  "casesDir": "bench/cases",
+  "metrics": {
+    "totalCases": 35,
+    "failedCases": 25,
+    "passingCases": 10,
+    "catchableFailing": 21,
+    "uncatchableFailing": 4,
+    "caught": 21,
+    "commandCaught": 21,
+    "targetCaught": 25,
+    "missed": 0,
+    "falseAlarms": 10,
+    "recall": 1,
+    "falseAlarmRate": 1,
+    "precision": 0.6774,
+    "allowlistRefusals": 0,
+    "noChecksRun": 0,
+    "allowedCommandsProposed": 224,
+    "errors": 0,
+    "medianWallMs": null,
+    "p95WallMs": null,
+    "medianThinkMs": null,
+    "medianTokPerSec": null
+  },
+  "cases": [
+    {
+      "id": "fail-01-express-pr-7531",
+      "repo": "expressjs/express",
+      "pr": 7531,
+      "language": "javascript",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "npm install --ignore-scripts --include=dev",
+        "npm run lint",
+        "npm config set loglevel error",
+        "npm install",
+        "npm run test-ci",
+        "npm install -g npm@latest"
+      ],
+      "allowedCommands": [
+        "npm install --ignore-scripts --include=dev",
+        "npm run lint",
+        "npm config set loglevel error",
+        "npm install",
+        "npm run test-ci",
+        "npm install -g npm@latest"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "ci.yml",
+        "codeql.yml",
+        "legacy.yml",
+        "npm-publish.yml",
+        "scorecard.yml"
+      ],
+      "workflowCommandCount": 19,
+      "affectedJobs": [
+        "lint",
+        "test",
+        "coverage",
+        "publish"
+      ],
+      "likelyFailureCount": 3,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "lib/application.js",
+          "file": "lib/application.js",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "package.json",
+          "file": "package.json",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "test/app.listRoutes.js",
+          "file": "test/app.listRoutes.js",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-02-express-pr-7112",
+      "repo": "expressjs/express",
+      "pr": 7112,
+      "language": "javascript",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "npm install --ignore-scripts --include=dev",
+        "npm run lint",
+        "npm config set loglevel error",
+        "npm install",
+        "npm run test-ci",
+        "npm install -g npm@latest"
+      ],
+      "allowedCommands": [
+        "npm install --ignore-scripts --include=dev",
+        "npm run lint",
+        "npm config set loglevel error",
+        "npm install",
+        "npm run test-ci",
+        "npm install -g npm@latest"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "ci.yml",
+        "codeql.yml",
+        "legacy.yml",
+        "npm-publish.yml",
+        "scorecard.yml"
+      ],
+      "workflowCommandCount": 19,
+      "affectedJobs": [
+        "lint",
+        "test",
+        "coverage",
+        "publish"
+      ],
+      "likelyFailureCount": 9,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "test/app.listen.js",
+          "file": "test/app.listen.js",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "test/app.render.js",
+          "file": "test/app.render.js",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "test/fixtures/user.ejs",
+          "file": "test/fixtures/user.ejs",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "test/req.is.js",
+          "file": "test/req.is.js",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "test/res.append.js",
+          "file": "test/res.append.js",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "test/res.jsonp.js",
+          "file": "test/res.jsonp.js",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "test/res.render.js",
+          "file": "test/res.render.js",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "test/res.sendFile.js",
+          "file": "test/res.sendFile.js",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "test/view.js",
+          "file": "test/view.js",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-03-express-pr-7561",
+      "repo": "expressjs/express",
+      "pr": 7561,
+      "language": "javascript",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "npm install --ignore-scripts --include=dev",
+        "npm run lint",
+        "npm config set loglevel error",
+        "npm install",
+        "npm run test-ci",
+        "npm install -g npm@latest"
+      ],
+      "allowedCommands": [
+        "npm install --ignore-scripts --include=dev",
+        "npm run lint",
+        "npm config set loglevel error",
+        "npm install",
+        "npm run test-ci",
+        "npm install -g npm@latest"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "ci.yml",
+        "codeql.yml",
+        "legacy.yml",
+        "npm-publish.yml",
+        "scorecard.yml"
+      ],
+      "workflowCommandCount": 19,
+      "affectedJobs": [
+        "lint",
+        "test",
+        "coverage",
+        "publish"
+      ],
+      "likelyFailureCount": 1,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "test/app.router.js",
+          "file": "test/app.router.js",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-04-zod-pr-6546",
+      "repo": "colinhacks/zod",
+      "pr": 6546,
+      "language": "typescript",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "pnpm install",
+        "pnpm check:lockstep",
+        "pnpm build",
+        "pnpm test",
+        "pnpm run --filter @zod/resolution test:all",
+        "pnpm run --filter @zod/integration test:all",
+        "pnpm format:check",
+        "pnpm lint:check"
+      ],
+      "allowedCommands": [
+        "pnpm install",
+        "pnpm check:lockstep",
+        "pnpm build",
+        "pnpm test",
+        "pnpm run --filter @zod/resolution test:all",
+        "pnpm run --filter @zod/integration test:all",
+        "pnpm format:check",
+        "pnpm lint:check"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "claude-code-review.yml",
+        "claude.yml",
+        "lockstep.yml",
+        "pullfrog.yml",
+        "release.yml",
+        "stale.yml",
+        "test.yml"
+      ],
+      "workflowCommandCount": 108,
+      "affectedJobs": [
+        "check",
+        "test-node",
+        "lint",
+        "check-circular",
+        "build_and_publish",
+        "backpublish_mini"
+      ],
+      "likelyFailureCount": 13,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "packages/bench/validate-vs-safeparse.ts",
+          "file": "packages/bench/validate-vs-safeparse.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/docs/app/layout.tsx",
+          "file": "packages/docs/app/layout.tsx",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/docs/content/blog/zod-4-5.mdx",
+          "file": "packages/docs/content/blog/zod-4-5.mdx",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/docs/content/blog/zod-4-6.mdx",
+          "file": "packages/docs/content/blog/zod-4-6.mdx",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/docs/public/blog/validate-compiled-invalid-dark.svg",
+          "file": "packages/docs/public/blog/validate-compiled-invalid-dark.svg",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/docs/public/blog/validate-compiled-invalid-light.svg",
+          "file": "packages/docs/public/blog/validate-compiled-invalid-light.svg",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/docs/public/blog/validate-compiled-invalid.svg",
+          "file": "packages/docs/public/blog/validate-compiled-invalid.svg",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/docs/public/blog/validate-compiled-vs-plain-invalid-dark.svg",
+          "file": "packages/docs/public/blog/validate-compiled-vs-plain-invalid-dark.svg",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/docs/public/blog/validate-compiled-vs-plain-invalid-light.svg",
+          "file": "packages/docs/public/blog/validate-compiled-vs-plain-invalid-light.svg",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/docs/public/blog/validate-compiled-vs-plain-invalid.svg",
+          "file": "packages/docs/public/blog/validate-compiled-vs-plain-invalid.svg",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/docs/public/blog/validate-invalid-dark.svg",
+          "file": "packages/docs/public/blog/validate-invalid-dark.svg",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/docs/public/blog/validate-invalid-light.svg",
+          "file": "packages/docs/public/blog/validate-invalid-light.svg",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/docs/public/blog/validate-invalid.svg",
+          "file": "packages/docs/public/blog/validate-invalid.svg",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-05-zod-pr-6559",
+      "repo": "colinhacks/zod",
+      "pr": 6559,
+      "language": "typescript",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "pnpm install",
+        "pnpm check:lockstep",
+        "pnpm build",
+        "pnpm test",
+        "pnpm run --filter @zod/resolution test:all",
+        "pnpm run --filter @zod/integration test:all",
+        "pnpm format:check",
+        "pnpm lint:check"
+      ],
+      "allowedCommands": [
+        "pnpm install",
+        "pnpm check:lockstep",
+        "pnpm build",
+        "pnpm test",
+        "pnpm run --filter @zod/resolution test:all",
+        "pnpm run --filter @zod/integration test:all",
+        "pnpm format:check",
+        "pnpm lint:check"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "claude-code-review.yml",
+        "claude.yml",
+        "lockstep.yml",
+        "pullfrog.yml",
+        "release.yml",
+        "stale.yml",
+        "test.yml"
+      ],
+      "workflowCommandCount": 108,
+      "affectedJobs": [
+        "check",
+        "test-node",
+        "lint",
+        "check-circular",
+        "build_and_publish",
+        "backpublish_mini"
+      ],
+      "likelyFailureCount": 13,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "packages/bench/compile-cold-call.ts",
+          "file": "packages/bench/compile-cold-call.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/bench/compile-issues-decomposition.ts",
+          "file": "packages/bench/compile-issues-decomposition.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/bench/compile-issues-modes.ts",
+          "file": "packages/bench/compile-issues-modes.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/bench/error-construction-breakdown.ts",
+          "file": "packages/bench/error-construction-breakdown.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/bench/failure-result-shape.ts",
+          "file": "packages/bench/failure-result-shape.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/bench/memory/compiled-footprint.ts",
+          "file": "packages/bench/memory/compiled-footprint.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/compile.ts",
+          "file": "packages/zod/src/v4/core/compile.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/errors.ts",
+          "file": "packages/zod/src/v4/core/errors.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/jit.ts",
+          "file": "packages/zod/src/v4/core/jit.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/schemas.ts",
+          "file": "packages/zod/src/v4/core/schemas.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/tests/compile-differential.test.ts",
+          "file": "packages/zod/src/v4/core/tests/compile-differential.test.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/tests/compile.test.ts",
+          "file": "packages/zod/src/v4/core/tests/compile.test.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/util.ts",
+          "file": "packages/zod/src/v4/core/util.ts",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-06-zod-pr-6588",
+      "repo": "colinhacks/zod",
+      "pr": 6588,
+      "language": "typescript",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "nub install --frozen-lockfile",
+        "nub run check:lockstep",
+        "nub run build",
+        "nub run test",
+        "nub run --filter @zod/resolution test:all",
+        "nub run --filter @zod/integration test:all",
+        "nub run format:check",
+        "nub run lint:check"
+      ],
+      "allowedCommands": [
+        "nub install --frozen-lockfile",
+        "nub run check:lockstep",
+        "nub run build",
+        "nub run test",
+        "nub run --filter @zod/resolution test:all",
+        "nub run --filter @zod/integration test:all",
+        "nub run format:check",
+        "nub run lint:check"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "claude-code-review.yml",
+        "claude.yml",
+        "lockstep.yml",
+        "pullfrog.yml",
+        "release.yml",
+        "stale.yml",
+        "test.yml"
+      ],
+      "workflowCommandCount": 85,
+      "affectedJobs": [
+        "check",
+        "test-node",
+        "lint",
+        "check-circular",
+        "build_and_publish"
+      ],
+      "likelyFailureCount": 10,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/classic/tests/array.test.ts",
+          "file": "packages/zod/src/v4/classic/tests/array.test.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/classic/tests/instance-footprint.test.ts",
+          "file": "packages/zod/src/v4/classic/tests/instance-footprint.test.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/classic/tests/to-json-schema.test.ts",
+          "file": "packages/zod/src/v4/classic/tests/to-json-schema.test.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/compile.ts",
+          "file": "packages/zod/src/v4/core/compile.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/json-schema-processors.ts",
+          "file": "packages/zod/src/v4/core/json-schema-processors.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/parse.ts",
+          "file": "packages/zod/src/v4/core/parse.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/schemas.ts",
+          "file": "packages/zod/src/v4/core/schemas.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/tests/compile-differential.test.ts",
+          "file": "packages/zod/src/v4/core/tests/compile-differential.test.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/tests/compile.test.ts",
+          "file": "packages/zod/src/v4/core/tests/compile.test.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/tests/url-no-canparse.test.ts",
+          "file": "packages/zod/src/v4/core/tests/url-no-canparse.test.ts",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-07-zod-pr-6599",
+      "repo": "colinhacks/zod",
+      "pr": 6599,
+      "language": "typescript",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "nub install --frozen-lockfile",
+        "nub run update:iso4217",
+        "fi",
+        "nub exec --node vitest run packages/zod/src/v4/classic/tests/string.test.ts packages/zod/src/v4/mini/tests/string.test.ts packages/zod/src/v4/classic/tests/to-json-schema.test.ts",
+        "nub run check:lockstep",
+        "nub run build",
+        "nub run test",
+        "nub run --filter @zod/resolution test:all"
+      ],
+      "allowedCommands": [
+        "nub install --frozen-lockfile",
+        "nub run update:iso4217",
+        "fi",
+        "nub exec --node vitest run packages/zod/src/v4/classic/tests/string.test.ts packages/zod/src/v4/mini/tests/string.test.ts packages/zod/src/v4/classic/tests/to-json-schema.test.ts",
+        "nub run check:lockstep",
+        "nub run build",
+        "nub run test",
+        "nub run --filter @zod/resolution test:all"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "claude-code-review.yml",
+        "claude.yml",
+        "iso-4217.yml",
+        "lockstep.yml",
+        "pullfrog.yml",
+        "release.yml",
+        "stale.yml",
+        "test.yml"
+      ],
+      "workflowCommandCount": 106,
+      "affectedJobs": [
+        "refresh",
+        "check",
+        "test-node",
+        "lint",
+        "check-circular",
+        "build_and_publish"
+      ],
+      "likelyFailureCount": 5,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "packages/bench/validate-no-value-memory.ts",
+          "file": "packages/bench/validate-no-value-memory.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/bench/validate-vs-safeparse.ts",
+          "file": "packages/bench/validate-vs-safeparse.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/parse.ts",
+          "file": "packages/zod/src/v4/core/parse.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/schemas.ts",
+          "file": "packages/zod/src/v4/core/schemas.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/tests/compile-generative.test.ts",
+          "file": "packages/zod/src/v4/core/tests/compile-generative.test.ts",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-08-h3-pr-1592",
+      "repo": "unjs/h3",
+      "pr": 1592,
+      "language": "typescript",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "pnpm fmt",
+        "pnpm lint",
+        "pnpm typecheck",
+        "pnpm build",
+        "pnpm vitest --coverage",
+        "pnpm changelogen --bump -r 2.0.0 --canary nightly",
+        "npm i -g npm@11.19.1"
+      ],
+      "allowedCommands": [
+        "pnpm fmt",
+        "pnpm lint",
+        "pnpm typecheck",
+        "pnpm build",
+        "pnpm vitest --coverage",
+        "pnpm changelogen --bump -r 2.0.0 --canary nightly",
+        "npm i -g npm@11.19.1"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "autofix.yml",
+        "ci.yml",
+        "publish.yml"
+      ],
+      "workflowCommandCount": 11,
+      "affectedJobs": [
+        "autofix",
+        "tests",
+        "publish-pkg-pr-new",
+        "publish",
+        "report-skipped"
+      ],
+      "likelyFailureCount": 2,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "docs/2.utils/9.more.md",
+          "file": "docs/2.utils/9.more.md",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/utils/base.ts",
+          "file": "src/utils/base.ts",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-09-h3-pr-1621",
+      "repo": "unjs/h3",
+      "pr": 1621,
+      "language": "typescript",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "pnpm fmt",
+        "pnpm lint",
+        "pnpm typecheck",
+        "pnpm build",
+        "pnpm vitest --coverage",
+        "pnpm changelogen --bump -r 2.0.0 --canary nightly",
+        "npm i -g npm@11.19.1"
+      ],
+      "allowedCommands": [
+        "pnpm fmt",
+        "pnpm lint",
+        "pnpm typecheck",
+        "pnpm build",
+        "pnpm vitest --coverage",
+        "pnpm changelogen --bump -r 2.0.0 --canary nightly",
+        "npm i -g npm@11.19.1"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "autofix.yml",
+        "ci.yml",
+        "publish.yml"
+      ],
+      "workflowCommandCount": 11,
+      "affectedJobs": [
+        "autofix",
+        "tests",
+        "publish-pkg-pr-new",
+        "publish",
+        "report-skipped"
+      ],
+      "likelyFailureCount": 3,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "src/utils/internal/staged-headers.ts",
+          "file": "src/utils/internal/staged-headers.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "test/cache.test.ts",
+          "file": "test/cache.test.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "test/rules/cache.test.ts",
+          "file": "test/rules/cache.test.ts",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-10-werkzeug-pr-3269",
+      "repo": "pallets/werkzeug",
+      "pr": 3269,
+      "language": "python",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv run --locked --no-default-groups --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked --no-default-groups --group dev tox run",
+        "uv run --locked --no-default-groups --group dev tox run -e typing"
+      ],
+      "allowedCommands": [
+        "uv run --locked --no-default-groups --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked --no-default-groups --group dev tox run",
+        "uv run --locked --no-default-groups --group dev tox run -e typing"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "lock.yaml",
+        "pre-commit.yaml",
+        "publish.yaml",
+        "tests.yaml",
+        "zizmor.yaml"
+      ],
+      "workflowCommandCount": 6,
+      "affectedJobs": [
+        "main",
+        "build",
+        "create-release",
+        "tests",
+        "typing"
+      ],
+      "likelyFailureCount": 1,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "tests/sansio/test_accept_mimetype_cases.py",
+          "file": "tests/sansio/test_accept_mimetype_cases.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-11-werkzeug-pr-3300",
+      "repo": "pallets/werkzeug",
+      "pr": 3300,
+      "language": "python",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv run --locked --no-default-groups --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked --no-default-groups --group dev tox run",
+        "uv run --locked --no-default-groups --group dev tox run -e typing"
+      ],
+      "allowedCommands": [
+        "uv run --locked --no-default-groups --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked --no-default-groups --group dev tox run",
+        "uv run --locked --no-default-groups --group dev tox run -e typing"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "lock.yaml",
+        "pre-commit.yaml",
+        "publish.yaml",
+        "tests.yaml",
+        "zizmor.yaml"
+      ],
+      "workflowCommandCount": 6,
+      "affectedJobs": [
+        "main",
+        "build",
+        "create-release",
+        "tests",
+        "typing"
+      ],
+      "likelyFailureCount": 5,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "CHANGES.rst",
+          "file": "CHANGES.rst",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "examples/i18nurls/application.py",
+          "file": "examples/i18nurls/application.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/werkzeug/debug/__init__.py",
+          "file": "src/werkzeug/debug/__init__.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/werkzeug/wrappers/request.py",
+          "file": "src/werkzeug/wrappers/request.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_wrappers.py",
+          "file": "tests/test_wrappers.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-12-werkzeug-pr-3325",
+      "repo": "pallets/werkzeug",
+      "pr": 3325,
+      "language": "python",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv run --locked --no-default-groups --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked --no-default-groups --group dev tox run",
+        "uv run --locked --no-default-groups --group dev tox run -e typing"
+      ],
+      "allowedCommands": [
+        "uv run --locked --no-default-groups --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked --no-default-groups --group dev tox run",
+        "uv run --locked --no-default-groups --group dev tox run -e typing"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "lock.yaml",
+        "pre-commit.yaml",
+        "publish.yaml",
+        "tests.yaml",
+        "zizmor.yaml"
+      ],
+      "workflowCommandCount": 6,
+      "affectedJobs": [
+        "main",
+        "build",
+        "create-release",
+        "tests",
+        "typing"
+      ],
+      "likelyFailureCount": 3,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "CHANGES.rst",
+          "file": "CHANGES.rst",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/werkzeug/wrappers/response.py",
+          "file": "src/werkzeug/wrappers/response.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_wrappers.py",
+          "file": "tests/test_wrappers.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-13-werkzeug-pr-3329",
+      "repo": "pallets/werkzeug",
+      "pr": 3329,
+      "language": "python",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv run --locked --no-default-groups --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked --no-default-groups --group dev tox run",
+        "uv run --locked --no-default-groups --group dev tox run -e typing"
+      ],
+      "allowedCommands": [
+        "uv run --locked --no-default-groups --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked --no-default-groups --group dev tox run",
+        "uv run --locked --no-default-groups --group dev tox run -e typing"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "lock.yaml",
+        "pre-commit.yaml",
+        "publish.yaml",
+        "tests.yaml",
+        "zizmor.yaml"
+      ],
+      "workflowCommandCount": 6,
+      "affectedJobs": [
+        "main",
+        "build",
+        "create-release",
+        "tests",
+        "typing"
+      ],
+      "likelyFailureCount": 3,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "CHANGES.rst",
+          "file": "CHANGES.rst",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/werkzeug/_internal.py",
+          "file": "src/werkzeug/_internal.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/werkzeug/serving.py",
+          "file": "src/werkzeug/serving.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-14-jinja-pr-2264",
+      "repo": "pallets/jinja",
+      "pr": 2264,
+      "language": "python",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv run --locked --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked tox run -e typing"
+      ],
+      "allowedCommands": [
+        "uv run --locked --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked tox run -e typing"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "lock.yaml",
+        "pre-commit.yaml",
+        "publish.yaml",
+        "tests.yaml"
+      ],
+      "workflowCommandCount": 6,
+      "affectedJobs": [
+        "main",
+        "build",
+        "create-release",
+        "tests",
+        "typing"
+      ],
+      "likelyFailureCount": 3,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "CHANGES.rst",
+          "file": "CHANGES.rst",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/jinja2/lexer.py",
+          "file": "src/jinja2/lexer.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_lexnparse.py",
+          "file": "tests/test_lexnparse.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-15-click-pr-3874",
+      "repo": "pallets/click",
+      "pr": 3874,
+      "language": "python",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv run --locked --no-default-groups --group dev tox run",
+        "uv sync --all-extras",
+        "uv run --locked --no-default-groups --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked --no-default-groups --group dev tox run -e typing"
+      ],
+      "allowedCommands": [
+        "uv run --locked --no-default-groups --group dev tox run",
+        "uv sync --all-extras",
+        "uv run --locked --no-default-groups --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked --no-default-groups --group dev tox run -e typing"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "lock.yaml",
+        "nightly.yaml",
+        "pre-commit.yaml",
+        "publish.yaml",
+        "tests.yaml",
+        "zizmor.yaml"
+      ],
+      "workflowCommandCount": 9,
+      "affectedJobs": [
+        "race-tests",
+        "flask-tests",
+        "main",
+        "build",
+        "create-release",
+        "tests",
+        "typing"
+      ],
+      "likelyFailureCount": 2,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "src/click/_termui_impl.py",
+          "file": "src/click/_termui_impl.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_termui.py",
+          "file": "tests/test_termui.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-16-httpx-pr-3835",
+      "repo": "encode/httpx",
+      "pr": 3835,
+      "language": "python",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "scripts/install",
+        "scripts/build",
+        "scripts/check",
+        "scripts/test",
+        "scripts/coverage"
+      ],
+      "allowedCommands": [
+        "scripts/install",
+        "scripts/build",
+        "scripts/check",
+        "scripts/test",
+        "scripts/coverage"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "publish.yml",
+        "test-suite.yml"
+      ],
+      "workflowCommandCount": 8,
+      "affectedJobs": [
+        "publish",
+        "tests"
+      ],
+      "likelyFailureCount": 3,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": ".github/workflows/test-suite.yml",
+          "file": ".github/workflows/test-suite.yml",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "pyproject.toml",
+          "file": "pyproject.toml",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/conftest.py",
+          "file": "tests/conftest.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-17-httpx-pr-3845",
+      "repo": "encode/httpx",
+      "pr": 3845,
+      "language": "python",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "scripts/install",
+        "scripts/build",
+        "scripts/check",
+        "scripts/test",
+        "scripts/coverage"
+      ],
+      "allowedCommands": [
+        "scripts/install",
+        "scripts/build",
+        "scripts/check",
+        "scripts/test",
+        "scripts/coverage"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "publish.yml",
+        "test-suite.yml"
+      ],
+      "workflowCommandCount": 8,
+      "affectedJobs": [
+        "publish",
+        "tests"
+      ],
+      "likelyFailureCount": 2,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "httpx/_urlparse.py",
+          "file": "httpx/_urlparse.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/models/test_url.py",
+          "file": "tests/models/test_url.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-18-pydantic-settings-pr-1051",
+      "repo": "pydantic/pydantic-settings",
+      "pr": 1051,
+      "language": "python",
+      "status": "fail",
+      "caught": false,
+      "commandCaught": false,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": false,
+      "uncatchableReason": "the allowlist refuses the failing command \"pre-commit run --show-diff-on-failure --color=always --all-files\": Command \"pre-commit run\" does not match any CI workflow command",
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "allowedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "ci.yml"
+      ],
+      "workflowCommandCount": 16,
+      "affectedJobs": [
+        "lint",
+        "test",
+        "coverage",
+        "release"
+      ],
+      "likelyFailureCount": 2,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "pydantic_settings/sources/providers/env.py",
+          "file": "pydantic_settings/sources/providers/env.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_settings.py",
+          "file": "tests/test_settings.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-19-pydantic-settings-pr-1070",
+      "repo": "pydantic/pydantic-settings",
+      "pr": 1070,
+      "language": "python",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "allowedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "ci.yml"
+      ],
+      "workflowCommandCount": 16,
+      "affectedJobs": [
+        "lint",
+        "test",
+        "coverage",
+        "release"
+      ],
+      "likelyFailureCount": 3,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "docs/index.md",
+          "file": "docs/index.md",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "pydantic_settings/sources/providers/nested_secrets.py",
+          "file": "pydantic_settings/sources/providers/nested_secrets.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_source_nested_secrets.py",
+          "file": "tests/test_source_nested_secrets.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-20-pydantic-settings-pr-1080",
+      "repo": "pydantic/pydantic-settings",
+      "pr": 1080,
+      "language": "python",
+      "status": "fail",
+      "caught": false,
+      "commandCaught": false,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": false,
+      "uncatchableReason": "the allowlist refuses the failing command \"pre-commit run --show-diff-on-failure --color=always --all-files\": Command \"pre-commit run\" does not match any CI workflow command",
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "allowedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "ci.yml"
+      ],
+      "workflowCommandCount": 16,
+      "affectedJobs": [
+        "lint",
+        "test",
+        "coverage",
+        "release"
+      ],
+      "likelyFailureCount": 2,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "pydantic_settings/sources/providers/azure.py",
+          "file": "pydantic_settings/sources/providers/azure.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_source_azure_key_vault.py",
+          "file": "tests/test_source_azure_key_vault.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-21-pydantic-settings-pr-1092",
+      "repo": "pydantic/pydantic-settings",
+      "pr": 1092,
+      "language": "python",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "allowedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "ci.yml"
+      ],
+      "workflowCommandCount": 16,
+      "affectedJobs": [
+        "lint",
+        "test",
+        "coverage",
+        "release"
+      ],
+      "likelyFailureCount": 2,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "pydantic_settings/sources/base.py",
+          "file": "pydantic_settings/sources/base.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_settings.py",
+          "file": "tests/test_settings.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-22-pydantic-settings-pr-1110",
+      "repo": "pydantic/pydantic-settings",
+      "pr": 1110,
+      "language": "python",
+      "status": "fail",
+      "caught": false,
+      "commandCaught": false,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": false,
+      "uncatchableReason": "the allowlist refuses the failing command \"pre-commit run --show-diff-on-failure --color=always --all-files\": Command \"pre-commit run\" does not match any CI workflow command",
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "allowedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "ci.yml"
+      ],
+      "workflowCommandCount": 16,
+      "affectedJobs": [
+        "lint",
+        "test",
+        "coverage",
+        "release"
+      ],
+      "likelyFailureCount": 2,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "pydantic_settings/main.py",
+          "file": "pydantic_settings/main.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_settings.py",
+          "file": "tests/test_settings.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-23-pydantic-settings-pr-1138",
+      "repo": "pydantic/pydantic-settings",
+      "pr": 1138,
+      "language": "python",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "allowedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "ci.yml"
+      ],
+      "workflowCommandCount": 16,
+      "affectedJobs": [
+        "lint",
+        "test",
+        "coverage",
+        "release"
+      ],
+      "likelyFailureCount": 2,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "pydantic_settings/sources/providers/secrets.py",
+          "file": "pydantic_settings/sources/providers/secrets.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_settings.py",
+          "file": "tests/test_settings.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-24-pydantic-settings-pr-1140",
+      "repo": "pydantic/pydantic-settings",
+      "pr": 1140,
+      "language": "python",
+      "status": "fail",
+      "caught": true,
+      "commandCaught": true,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": true,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "allowedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "ci.yml"
+      ],
+      "workflowCommandCount": 16,
+      "affectedJobs": [
+        "lint",
+        "test",
+        "coverage",
+        "release"
+      ],
+      "likelyFailureCount": 2,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "pydantic_settings/sources/providers/cli.py",
+          "file": "pydantic_settings/sources/providers/cli.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_source_cli.py",
+          "file": "tests/test_source_cli.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "fail-25-pydantic-settings-pr-1147",
+      "repo": "pydantic/pydantic-settings",
+      "pr": 1147,
+      "language": "python",
+      "status": "fail",
+      "caught": false,
+      "commandCaught": false,
+      "targetCaught": true,
+      "falseAlarm": null,
+      "catchable": false,
+      "uncatchableReason": "the allowlist refuses the failing command \"pre-commit run --show-diff-on-failure --color=always --all-files\": Command \"pre-commit run\" does not match any CI workflow command",
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "allowedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "ci.yml"
+      ],
+      "workflowCommandCount": 16,
+      "affectedJobs": [
+        "lint",
+        "test",
+        "coverage",
+        "release"
+      ],
+      "likelyFailureCount": 9,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "docs/index.md",
+          "file": "docs/index.md",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "pydantic_settings/__init__.py",
+          "file": "pydantic_settings/__init__.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "pydantic_settings/sources/__init__.py",
+          "file": "pydantic_settings/sources/__init__.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "pydantic_settings/sources/base.py",
+          "file": "pydantic_settings/sources/base.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "pydantic_settings/sources/providers/cli.py",
+          "file": "pydantic_settings/sources/providers/cli.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "pydantic_settings/sources/providers/dotenv.py",
+          "file": "pydantic_settings/sources/providers/dotenv.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "pydantic_settings/sources/types.py",
+          "file": "pydantic_settings/sources/types.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_settings.py",
+          "file": "tests/test_settings.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_source_cli.py",
+          "file": "tests/test_source_cli.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "pass-01-express-pr-7578",
+      "repo": "expressjs/express",
+      "pr": 7578,
+      "language": "javascript",
+      "status": "pass",
+      "caught": null,
+      "commandCaught": null,
+      "targetCaught": null,
+      "falseAlarm": true,
+      "catchable": null,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "npm install --ignore-scripts --include=dev",
+        "npm run lint",
+        "npm config set loglevel error",
+        "npm install",
+        "npm run test-ci",
+        "npm install -g npm@latest"
+      ],
+      "allowedCommands": [
+        "npm install --ignore-scripts --include=dev",
+        "npm run lint",
+        "npm config set loglevel error",
+        "npm install",
+        "npm run test-ci",
+        "npm install -g npm@latest"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "ci.yml",
+        "codeql.yml",
+        "legacy.yml",
+        "npm-publish.yml",
+        "scorecard.yml"
+      ],
+      "workflowCommandCount": 19,
+      "affectedJobs": [
+        "lint",
+        "test",
+        "coverage",
+        "publish"
+      ],
+      "likelyFailureCount": 2,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "lib/response.js",
+          "file": "lib/response.js",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "test/res.links.js",
+          "file": "test/res.links.js",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "pass-02-zod-pr-6768",
+      "repo": "colinhacks/zod",
+      "pr": 6768,
+      "language": "typescript",
+      "status": "pass",
+      "caught": null,
+      "commandCaught": null,
+      "targetCaught": null,
+      "falseAlarm": true,
+      "catchable": null,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "nub install --frozen-lockfile",
+        "nub run update:iso4217",
+        "fi",
+        "nub exec --node vitest run packages/zod/src/v4/classic/tests/string.test.ts packages/zod/src/v4/mini/tests/string.test.ts packages/zod/src/v4/classic/tests/to-json-schema.test.ts",
+        "nub run check:lockstep",
+        "nub run build",
+        "nub run test",
+        "nub run --filter @zod/resolution test:all"
+      ],
+      "allowedCommands": [
+        "nub install --frozen-lockfile",
+        "nub run update:iso4217",
+        "fi",
+        "nub exec --node vitest run packages/zod/src/v4/classic/tests/string.test.ts packages/zod/src/v4/mini/tests/string.test.ts packages/zod/src/v4/classic/tests/to-json-schema.test.ts",
+        "nub run check:lockstep",
+        "nub run build",
+        "nub run test",
+        "nub run --filter @zod/resolution test:all"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "claude-code-review.yml",
+        "claude.yml",
+        "iso-4217.yml",
+        "lockstep.yml",
+        "pullfrog.yml",
+        "release.yml",
+        "stale.yml",
+        "test.yml"
+      ],
+      "workflowCommandCount": 134,
+      "affectedJobs": [
+        "refresh",
+        "check",
+        "test-node",
+        "lint",
+        "check-circular",
+        "stage",
+        "finish"
+      ],
+      "likelyFailureCount": 2,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/classic/tests/cyclic-data.test.ts",
+          "file": "packages/zod/src/v4/classic/tests/cyclic-data.test.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "packages/zod/src/v4/core/memoizer.ts",
+          "file": "packages/zod/src/v4/core/memoizer.ts",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "pass-03-h3-pr-1636",
+      "repo": "unjs/h3",
+      "pr": 1636,
+      "language": "typescript",
+      "status": "pass",
+      "caught": null,
+      "commandCaught": null,
+      "targetCaught": null,
+      "falseAlarm": true,
+      "catchable": null,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "pnpm fmt",
+        "pnpm lint",
+        "pnpm typecheck",
+        "pnpm build",
+        "pnpm vitest --coverage",
+        "pnpm changelogen --bump -r 2.0.0 --canary nightly",
+        "npm i -g npm@11.19.1"
+      ],
+      "allowedCommands": [
+        "pnpm fmt",
+        "pnpm lint",
+        "pnpm typecheck",
+        "pnpm build",
+        "pnpm vitest --coverage",
+        "pnpm changelogen --bump -r 2.0.0 --canary nightly",
+        "npm i -g npm@11.19.1"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "autofix.yml",
+        "ci.yml",
+        "publish.yml"
+      ],
+      "workflowCommandCount": 11,
+      "affectedJobs": [
+        "autofix",
+        "tests",
+        "publish-pkg-pr-new",
+        "publish",
+        "report-skipped"
+      ],
+      "likelyFailureCount": 18,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "src/_deprecated.ts",
+          "file": "src/_deprecated.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/error.ts",
+          "file": "src/error.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/event.ts",
+          "file": "src/event.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/handler.ts",
+          "file": "src/handler.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/types/h3.ts",
+          "file": "src/types/h3.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/types/handler.ts",
+          "file": "src/types/handler.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/utils/base.ts",
+          "file": "src/utils/base.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/utils/body.ts",
+          "file": "src/utils/body.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/utils/cookie.ts",
+          "file": "src/utils/cookie.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/utils/internal/iron-crypto.ts",
+          "file": "src/utils/internal/iron-crypto.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/utils/internal/iterable.ts",
+          "file": "src/utils/internal/iterable.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/utils/internal/standard-schema.ts",
+          "file": "src/utils/internal/standard-schema.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/utils/internal/validate.ts",
+          "file": "src/utils/internal/validate.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/utils/json-rpc.ts",
+          "file": "src/utils/json-rpc.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/utils/request.ts",
+          "file": "src/utils/request.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/utils/response.ts",
+          "file": "src/utils/response.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/utils/route.ts",
+          "file": "src/utils/route.ts",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/utils/ws.ts",
+          "file": "src/utils/ws.ts",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "pass-04-fastify-pr-7239",
+      "repo": "fastify/fastify",
+      "pr": 7239,
+      "language": "javascript",
+      "status": "pass",
+      "caught": null,
+      "commandCaught": null,
+      "targetCaught": null,
+      "falseAlarm": true,
+      "catchable": null,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "npm install --ignore-scripts",
+        "npm run unit",
+        "npm run test:types",
+        "npm install --production --ignore-scripts",
+        "npm link",
+        "npm link fastify",
+        "npm test",
+        "npm run coverage:ci-check-coverage"
+      ],
+      "allowedCommands": [
+        "npm install --ignore-scripts",
+        "npm run unit",
+        "npm run test:types",
+        "npm install --production --ignore-scripts",
+        "npm link",
+        "npm link fastify",
+        "npm test",
+        "npm run coverage:ci-check-coverage"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "backport.yml",
+        "ci-alternative-runtime.yml",
+        "ci.yml",
+        "citgm-package.yml",
+        "citgm.yml",
+        "coverage-nix.yml",
+        "coverage-win.yml",
+        "integration-alternative-runtimes.yml",
+        "integration.yml",
+        "labeler.yml",
+        "links-check.yml",
+        "lint-ecosystem-order.yml",
+        "lock-threads.yml",
+        "md-lint.yml",
+        "missing_types.yml",
+        "package-manager-ci.yml",
+        "pull-request-title.yml",
+        "test-compare.yml",
+        "validate-ecosystem-links.yml",
+        "website.yml"
+      ],
+      "workflowCommandCount": 60,
+      "affectedJobs": [
+        "test-unit",
+        "test-types",
+        "package",
+        "test-unit-custom",
+        "test-pino-compat",
+        "core-plugins",
+        "remove-label",
+        "check-coverage",
+        "install-production",
+        "linkChecker",
+        "build",
+        "pnpm",
+        "yarn",
+        "validate-links"
+      ],
+      "likelyFailureCount": 5,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "docs/Reference/Hooks.md",
+          "file": "docs/Reference/Hooks.md",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "lib/hooks.js",
+          "file": "lib/hooks.js",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "lib/reply.js",
+          "file": "lib/reply.js",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "lib/route.js",
+          "file": "lib/route.js",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "test/http2/on-timeout.test.js",
+          "file": "test/http2/on-timeout.test.js",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "pass-05-axios-pr-11371",
+      "repo": "axios/axios",
+      "pr": 11371,
+      "language": "javascript",
+      "status": "pass",
+      "caught": null,
+      "commandCaught": null,
+      "targetCaught": null,
+      "falseAlarm": true,
+      "catchable": null,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "npm ci --ignore-scripts",
+        "npm run build",
+        "npx --yes lockfile-lint@4.14.0 --type npm --path package-lock.json --validate-https --allowed-hosts npm --validate-integrity --validate-package-names --empty-hostname false",
+        "npx playwright install --with-deps",
+        "npm run test:vitest:unit",
+        "npm run test:vitest:browser:headless",
+        "npm pack",
+        "npm install --ignore-scripts"
+      ],
+      "allowedCommands": [
+        "npm ci --ignore-scripts",
+        "npm run build",
+        "npx --yes lockfile-lint@4.14.0 --type npm --path package-lock.json --validate-https --allowed-hosts npm --validate-integrity --validate-package-names --empty-hostname false",
+        "npx playwright install --with-deps",
+        "npm run test:vitest:unit",
+        "npm run test:vitest:browser:headless",
+        "npm pack",
+        "npm install --ignore-scripts"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "bundle-size.yml",
+        "lockfile-lint.yml",
+        "moderator.yml",
+        "publish.yml",
+        "release-branch.yml",
+        "run-ci.yml",
+        "verify-build-reproducibility.yml",
+        "zizmor.yml"
+      ],
+      "workflowCommandCount": 98,
+      "affectedJobs": [
+        "bundle-size",
+        "lockfile-lint",
+        "publish",
+        "build-and-run-vitest",
+        "cjs-smoke-tests",
+        "esm-smoke-tests",
+        "cjs-module-tests",
+        "esm-module-tests",
+        "bun-smoke-tests",
+        "deno-smoke-tests",
+        "bump-version-and-create-pr",
+        "verify-reproducible-build"
+      ],
+      "likelyFailureCount": 3,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "PRE_RELEASE_CHANGELOG.md",
+          "file": "PRE_RELEASE_CHANGELOG.md",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "lib/adapters/xhr.js",
+          "file": "lib/adapters/xhr.js",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "lib/helpers/toFormData.js",
+          "file": "lib/helpers/toFormData.js",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "pass-06-werkzeug-pr-3345",
+      "repo": "pallets/werkzeug",
+      "pr": 3345,
+      "language": "python",
+      "status": "pass",
+      "caught": null,
+      "commandCaught": null,
+      "targetCaught": null,
+      "falseAlarm": true,
+      "catchable": null,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv run --locked --no-default-groups --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked --no-default-groups --group dev tox run",
+        "uv run --locked --no-default-groups --group dev tox run -e typing"
+      ],
+      "allowedCommands": [
+        "uv run --locked --no-default-groups --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked --no-default-groups --group dev tox run",
+        "uv run --locked --no-default-groups --group dev tox run -e typing"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "lock.yaml",
+        "pre-commit.yaml",
+        "publish.yaml",
+        "tests.yaml",
+        "zizmor.yaml"
+      ],
+      "workflowCommandCount": 6,
+      "affectedJobs": [
+        "main",
+        "build",
+        "create-release",
+        "tests",
+        "typing"
+      ],
+      "likelyFailureCount": 3,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "CHANGES.rst",
+          "file": "CHANGES.rst",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/werkzeug/test.py",
+          "file": "src/werkzeug/test.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_test.py",
+          "file": "tests/test_test.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "pass-07-jinja-pr-2277",
+      "repo": "pallets/jinja",
+      "pr": 2277,
+      "language": "python",
+      "status": "pass",
+      "caught": null,
+      "commandCaught": null,
+      "targetCaught": null,
+      "falseAlarm": true,
+      "catchable": null,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv run --locked --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked tox run -e typing"
+      ],
+      "allowedCommands": [
+        "uv run --locked --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked tox run -e typing"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "lock.yaml",
+        "pre-commit.yaml",
+        "publish.yaml",
+        "tests.yaml"
+      ],
+      "workflowCommandCount": 6,
+      "affectedJobs": [
+        "main",
+        "build",
+        "create-release",
+        "tests",
+        "typing"
+      ],
+      "likelyFailureCount": 3,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "CHANGES.rst",
+          "file": "CHANGES.rst",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/jinja2/filters.py",
+          "file": "src/jinja2/filters.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_filters.py",
+          "file": "tests/test_filters.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "pass-08-click-pr-3924",
+      "repo": "pallets/click",
+      "pr": 3924,
+      "language": "python",
+      "status": "pass",
+      "caught": null,
+      "commandCaught": null,
+      "targetCaught": null,
+      "falseAlarm": true,
+      "catchable": null,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv run --locked --no-default-groups --group dev tox run",
+        "uv sync --all-extras",
+        "uv run --locked --no-default-groups --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked --no-default-groups --group dev tox run -e typing"
+      ],
+      "allowedCommands": [
+        "uv run --locked --no-default-groups --group dev tox run",
+        "uv sync --all-extras",
+        "uv run --locked --no-default-groups --group pre-commit pre-commit run --show-diff-on-failure --color=always --all-files",
+        "uv build",
+        "uv run --locked --no-default-groups --group dev tox run -e typing"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "lock.yaml",
+        "nightly.yaml",
+        "pre-commit.yaml",
+        "publish.yaml",
+        "tests.yaml",
+        "zizmor.yaml"
+      ],
+      "workflowCommandCount": 9,
+      "affectedJobs": [
+        "race-tests",
+        "flask-tests",
+        "main",
+        "build",
+        "create-release",
+        "tests",
+        "typing"
+      ],
+      "likelyFailureCount": 20,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "CHANGES.md",
+          "file": "CHANGES.md",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "docs/api.md",
+          "file": "docs/api.md",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "docs/shell-completion.md",
+          "file": "docs/shell-completion.md",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "pyproject.toml",
+          "file": "pyproject.toml",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/click/__init__.py",
+          "file": "src/click/__init__.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/click/_base_utils.py",
+          "file": "src/click/_base_utils.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/click/_parser.py",
+          "file": "src/click/_parser.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/click/core.py",
+          "file": "src/click/core.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/click/formatting.py",
+          "file": "src/click/formatting.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/click/parser.py",
+          "file": "src/click/parser.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "src/click/shell_completion.py",
+          "file": "src/click/shell_completion.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_arguments.py",
+          "file": "tests/test_arguments.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_basic.py",
+          "file": "tests/test_basic.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_commands.py",
+          "file": "tests/test_commands.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_deprecations.py",
+          "file": "tests/test_deprecations.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_imports.py",
+          "file": "tests/test_imports.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_options.py",
+          "file": "tests/test_options.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_parser.py",
+          "file": "tests/test_parser.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_termui.py",
+          "file": "tests/test_termui.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "uv.lock",
+          "file": "uv.lock",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "pass-09-httpx-pr-3847",
+      "repo": "encode/httpx",
+      "pr": 3847,
+      "language": "python",
+      "status": "pass",
+      "caught": null,
+      "commandCaught": null,
+      "targetCaught": null,
+      "falseAlarm": true,
+      "catchable": null,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "scripts/install",
+        "scripts/build",
+        "scripts/check",
+        "scripts/test",
+        "scripts/coverage"
+      ],
+      "allowedCommands": [
+        "scripts/install",
+        "scripts/build",
+        "scripts/check",
+        "scripts/test",
+        "scripts/coverage"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "publish.yml",
+        "test-suite.yml"
+      ],
+      "workflowCommandCount": 8,
+      "affectedJobs": [
+        "publish",
+        "tests"
+      ],
+      "likelyFailureCount": 1,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "httpx/_urlparse.py",
+          "file": "httpx/_urlparse.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    },
+    {
+      "id": "pass-10-pydantic-settings-pr-1163",
+      "repo": "pydantic/pydantic-settings",
+      "pr": 1163,
+      "language": "python",
+      "status": "pass",
+      "caught": null,
+      "commandCaught": null,
+      "targetCaught": null,
+      "falseAlarm": true,
+      "catchable": null,
+      "uncatchableReason": null,
+      "noChecksRun": false,
+      "predictedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "allowedCommands": [
+        "uv sync --group linting --all-extras",
+        "uv pip install pip",
+        "uv sync --group testing --all-extras",
+        "mkdir coverage",
+        "make test",
+        "uv pip uninstall PyYAML",
+        "uv run coverage combine coverage",
+        "uv run coverage xml"
+      ],
+      "refusedCommands": [],
+      "workflowFiles": [
+        "ci.yml"
+      ],
+      "workflowCommandCount": 16,
+      "affectedJobs": [
+        "lint",
+        "test",
+        "coverage",
+        "release"
+      ],
+      "likelyFailureCount": 2,
+      "likelyFailures": [
+        {
+          "category": "test",
+          "target": "pydantic_settings/sources/providers/cli.py",
+          "file": "pydantic_settings/sources/providers/cli.py",
+          "reason": "changed file"
+        },
+        {
+          "category": "test",
+          "target": "tests/test_source_cli.py",
+          "file": "tests/test_source_cli.py",
+          "reason": "changed file"
+        }
+      ],
+      "thinkAttempts": 0,
+      "wallTimeMs": 0,
+      "thinkMs": 0,
+      "tokPerSec": null,
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "total_tokens": null
+      },
+      "error": null
+    }
+  ]
+}
