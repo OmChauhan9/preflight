@@ -179,8 +179,8 @@ All agents following `skills/preflight/SKILL.md` invoke:
 Agents inspect the JSON report and exit code verbatim before committing or pushing:
 
 - **`verdict`**:
-  - `passed` (exit `0`): executed allowlisted checks passed (`"these checks passed"`).
-  - `no_checks_run` (exit `0`): nothing actually passed: no changed files, no allowlisted checks were executed, or every executed check exited `0` while reporting zero tests (`"no allowlisted checks were executed"`). Report it explicitly, never as a pass.
+  - `passed` (exit `0`): executed allowlisted checks passed (`"these checks passed"`). With `"these checks passed, but some ran zero tests"`, another check exited `0` without running a test (status `no_tests_ran`): name that check, since what it was meant to test was not tested.
+  - `no_checks_run` (exit `0`): nothing actually passed: no changed files or no allowlisted checks were executed (`"no allowlisted checks were executed"`), or every executed check exited `0` while reporting zero tests (`"checks ran but no tests were executed"`). Report it explicitly, never as a pass.
   - `failed` (exit `1`): one or more executed allowlisted checks failed or timed out (`"these checks failed"`).
 - **`verify.results[]`**: concrete exit-code-backed results for each allowlisted command (`command`, `status`, `exitCode`, `stdout`, `stderr`, `refusalReason`). `status` is `passed`, `failed`, `timed_out`, `refused`, or `no_tests_ran` (exited `0` but its output said zero tests ran; not a pass).
 - **`think.likely_failures[]`**: ranked predicted failure targets (`category`, `target`, `file`, `line`, `reason`, `confidence`) to narrow down root causes quickly.
