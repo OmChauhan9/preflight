@@ -485,7 +485,40 @@ describe('[B1] bench scores only the commands check would execute', () => {
       'npm run test-ci',
     ]);
     expect(score.refusedCommands[0]?.reason).toMatch(/maximum commands per verify run \(8\)/);
+    expect(score.refusedCommands.every((item) => item.overCap === true)).toBe(true);
     expect(score.caught).toBe(false);
+  });
+
+  it('does not count commands dropped only by the cap as allowlist refusals', () => {
+    const score = scoreBenchCase(
+      makeFailCase(),
+      think({ commands: [...MANY, 'npm run test-ci', 'rm -rf /'] }),
+      manyWorkflows,
+    );
+    expect(score.refusedCommands).toHaveLength(3);
+    const metrics = aggregateBenchMetrics([
+      makeResult({
+        id: 'capped',
+        allowedCommands: score.allowedCommands,
+        refusedCommands: score.refusedCommands,
+      }),
+    ]);
+    // Only `rm -rf /` was refused by the allowlist; the other two were allowed but over the cap.
+    expect(metrics.allowlistRefusals).toBe(1);
+  });
+
+  it('refuses file arguments to a build script without a checkout, like check does for tsc-backed scripts', () => {
+    const workflows: VerifyWorkflowCommand[] = [
+      { file: '.github/workflows/ci.yml', job: 'build', command: 'npm run build' },
+      { file: '.github/workflows/ci.yml', job: 'test', command: 'npm test' },
+    ];
+    const score = scoreBenchCase(
+      makeFailCase(),
+      think({ commands: ['npm run build src/a.ts', 'npm test -- test/a.test.js'] }),
+      workflows,
+    );
+    expect(score.allowedCommands).toEqual(['npm test -- test/a.test.js']);
+    expect(score.refusedCommands.map((item) => item.command)).toEqual(['npm run build src/a.ts']);
   });
 
   it('does not count allowlist refusals or duplicates against the cap, like runVerify', () => {

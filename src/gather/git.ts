@@ -556,10 +556,12 @@ function resolveMergeBase(
  * Flags that make `git diff` output independent of the user's git configuration:
  * `color.ui=always` (ANSI escapes), `diff.external` / textconv drivers (arbitrary
  * programs replacing the diff), and `diff.noprefix` / `diff.mnemonicPrefix` /
- * `diff.srcPrefix` / `diff.dstPrefix` (paths no longer start with a/ and b/).
+ * `diff.srcPrefix` / `diff.dstPrefix` (paths no longer start with a/ and b/), and
+ * `diff.relative` (paths relative to, and limited to, the current subdirectory).
  */
 const DIFF_CONFIG_NEUTRAL_FLAGS: readonly string[] = [
   '--no-color',
+  '--no-relative',
   '--no-ext-diff',
   '--no-textconv',
   '--src-prefix=a/',

@@ -1,14 +1,12 @@
-import { existsSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { checkCommandAllowlist, hasPathTraversal } from './allowlist.js';
+import { planCommands } from './plan.js';
 import { executeCommand } from './runner.js';
 import { outputShowsZeroTestsRan } from './zero-tests.js';
 import {
   DEFAULT_MAX_COMMANDS,
   DEFAULT_MAX_OUTPUT_BYTES,
   DEFAULT_TIMEOUT_MS,
-  maxCommandsExceededReason,
   type CommandCheckResult,
   type RefusedCommand,
   type VerifyOptions,
@@ -45,73 +43,13 @@ export {
 } from './allowlist.js';
 export { executeCommand, STRIPPED_CHILD_ENV_KEYS } from './runner.js';
 export { outputShowsZeroTestsRan } from './zero-tests.js';
-
-function isPathInsideRoot(rootDir: string, targetPath: string): boolean {
-  const rel = relative(rootDir, targetPath);
-  return (
-    rel === '' ||
-    (!rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel))
-  );
-}
-
-function resolveExecutionCwd(
-  repoRoot: string,
-  workingDirectory?: string,
-): { ok: true; cwd: string } | { ok: false; reason: string } {
-  if (workingDirectory === undefined || workingDirectory.trim().length === 0) {
-    return { ok: true, cwd: repoRoot };
-  }
-
-  if (
-    hasPathTraversal(workingDirectory) ||
-    isAbsolute(workingDirectory) ||
-    /^[A-Za-z]:/.test(workingDirectory) ||
-    workingDirectory.startsWith('~') ||
-    workingDirectory.startsWith('\\')
-  ) {
-    return {
-      ok: false,
-      reason: `Unsafe workflow workingDirectory "${workingDirectory}": must stay inside repository root`,
-    };
-  }
-
-  const resolved = resolve(repoRoot, workingDirectory);
-  if (!isPathInsideRoot(repoRoot, resolved)) {
-    return {
-      ok: false,
-      reason: `Unsafe workflow workingDirectory "${workingDirectory}": escapes repository root`,
-    };
-  }
-
-  if (existsSync(repoRoot)) {
-    let realRoot: string;
-    let realTarget: string;
-    try {
-      realRoot = realpathSync(repoRoot);
-      realTarget = realpathSync(resolved);
-      if (!statSync(realTarget).isDirectory()) {
-        return {
-          ok: false,
-          reason: `Unsafe workflow workingDirectory "${workingDirectory}": target is not a directory`,
-        };
-      }
-    } catch {
-      return {
-        ok: false,
-        reason: `Unsafe workflow workingDirectory "${workingDirectory}": directory does not exist inside repository`,
-      };
-    }
-
-    if (!isPathInsideRoot(realRoot, realTarget)) {
-      return {
-        ok: false,
-        reason: `Unsafe workflow workingDirectory "${workingDirectory}": symlink resolves outside repository root`,
-      };
-    }
-  }
-
-  return { ok: true, cwd: resolved };
-}
+export {
+  planCommands,
+  type PlanCommandsOptions,
+  type PlannedCommand,
+  type PlannedExecution,
+  type PlannedRefusal,
+} from './plan.js';
 
 export async function runVerify(
   candidateCommands: readonly string[],
@@ -132,25 +70,18 @@ export async function runVerify(
 
   const results: CommandCheckResult[] = [];
   const refusedCommands: RefusedCommand[] = [];
-  const seenCommands = new Set<string>();
-  const seenExecutions = new Set<string>();
   let executedCount = 0;
   let passedCount = 0;
+  let noTestsCount = 0;
   let hasFailure = false;
 
-  for (const command of candidateCommands) {
-    const normalizedCommand = command.trim();
-    if (seenCommands.has(normalizedCommand)) {
-      continue;
-    }
-    seenCommands.add(normalizedCommand);
-
-    const decision = checkCommandAllowlist(command, workflowCommands, {
-      cwd: repoRoot,
-    });
-
-    if (!decision.allowed) {
-      refusedCommands.push({ command, reason: decision.reason });
+  for (const planned of planCommands(candidateCommands, workflowCommands, {
+    repoRoot,
+    maxCommands,
+  })) {
+    const { command } = planned;
+    if (planned.kind === 'refused') {
+      refusedCommands.push({ command, reason: planned.reason });
       results.push({
         command,
         status: 'refused',
@@ -158,53 +89,13 @@ export async function runVerify(
         durationMs: 0,
         stdout: '',
         stderr: '',
-        refusalReason: decision.reason,
+        refusalReason: planned.reason,
       });
       continue;
     }
 
-    const cwdResolution = resolveExecutionCwd(repoRoot, decision.workingDirectory);
-    if (!cwdResolution.ok) {
-      refusedCommands.push({ command, reason: cwdResolution.reason });
-      results.push({
-        command,
-        status: 'refused',
-        exitCode: null,
-        durationMs: 0,
-        stdout: '',
-        stderr: '',
-        refusalReason: cwdResolution.reason,
-      });
-      continue;
-    }
-
-    const executionKey = JSON.stringify([
-      cwdResolution.cwd,
-      decision.binary,
-      ...decision.args,
-    ]);
-    if (seenExecutions.has(executionKey)) {
-      continue;
-    }
-    seenExecutions.add(executionKey);
-
-    if (executedCount >= maxCommands) {
-      const reason = maxCommandsExceededReason(maxCommands);
-      refusedCommands.push({ command, reason });
-      results.push({
-        command,
-        status: 'refused',
-        exitCode: null,
-        durationMs: 0,
-        stdout: '',
-        stderr: '',
-        refusalReason: reason,
-      });
-      continue;
-    }
-
-    const execResult = await spawnCommand(decision.binary, decision.args, {
-      cwd: cwdResolution.cwd,
+    const execResult = await spawnCommand(planned.binary, planned.args, {
+      cwd: planned.cwd ?? repoRoot,
       timeoutMs,
       maxOutputBytes,
     });
@@ -222,7 +113,9 @@ export async function runVerify(
 
     if (status === 'passed') {
       passedCount += 1;
-    } else if (status !== 'no_tests_ran') {
+    } else if (status === 'no_tests_ran') {
+      noTestsCount += 1;
+    } else {
       hasFailure = true;
     }
 
@@ -233,7 +126,7 @@ export async function runVerify(
       durationMs: execResult.durationMs,
       stdout: execResult.stdout,
       stderr: execResult.stderr,
-      matchedWorkflowCommand: decision.matchedWorkflowCommand,
+      matchedWorkflowCommand: planned.matchedWorkflowCommand,
     });
   }
 
@@ -243,10 +136,17 @@ export async function runVerify(
   if (hasFailure) {
     verdict = 'failed';
     verdictMessage = 'these checks failed';
-  } else if (executedCount === 0 || passedCount === 0) {
-    // Nothing ran, or everything that ran exited 0 without running a single test.
+  } else if (executedCount === 0) {
     verdict = 'no_checks_run';
     verdictMessage = 'no allowlisted checks were executed';
+  } else if (passedCount === 0) {
+    // Everything that ran exited 0 without running a single test.
+    verdict = 'no_checks_run';
+    verdictMessage = 'checks ran but no tests were executed';
+  } else if (noTestsCount > 0) {
+    // Some checks passed, but a test command ran zero tests: say so instead of a clean pass.
+    verdict = 'passed';
+    verdictMessage = 'these checks passed, but some ran zero tests';
   } else {
     verdict = 'passed';
     verdictMessage = 'these checks passed';

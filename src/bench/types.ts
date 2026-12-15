@@ -93,6 +93,11 @@ export interface BenchOptions {
 export interface BenchRefusedCommand {
   command: string;
   reason: string;
+  /**
+   * True when the allowlist allowed the command and only the per-run command cap dropped
+   * it. Such entries are listed but not counted as allowlist refusals.
+   */
+  overCap?: boolean;
 }
 
 export interface BenchCaseUsage {

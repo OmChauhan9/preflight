@@ -67,6 +67,7 @@ function allowed(
 describe('[C3] test-runner positionals must look like test targets', () => {
   const FILES = [
     'scripts/release.cjs',
+    'scripts/check.cjs',
     'scripts/build.py',
     'scripts/run.rb',
     'src/util.ts',
@@ -116,7 +117,9 @@ describe('[C3] test-runner positionals must look like test targets', () => {
     const decision = checkCommandAllowlist(candidate, WORKFLOWS, { cwd });
     expect(decision.allowed).toBe(false);
     if (!decision.allowed) {
-      expect(decision.reason).toMatch(/test/i);
+      // Refused as a non-test target, or (for a script named release/deploy/publish) by
+      // the never-run list.
+      expect(decision.reason).toMatch(/test|never runs/i);
     }
   });
 
@@ -157,7 +160,7 @@ describe('[C3] test-runner positionals must look like test targets', () => {
   it('keeps accepting a positional that appears verbatim in the CI command', () => {
     const cwd = createRepo(FILES);
     expect(
-      allowed('node --test scripts/release.cjs', [wf('node --test scripts/release.cjs')], cwd),
+      allowed('node --test scripts/check.cjs', [wf('node --test scripts/check.cjs')], cwd),
     ).toBe(true);
     expect(
       allowed('pytest scripts/build.py', [wf('pytest scripts/build.py -q')], cwd),
@@ -443,9 +446,21 @@ describe('[N3] package scripts that run tsc are exact-match only', () => {
     expect(allowed('npm test', baselines, cwd)).toBe(true);
   });
 
-  it('keeps today\'s behaviour when no cwd is supplied (static scoring has no repo to read)', () => {
+  it('guesses the script body from its name when no cwd is supplied (static bench scoring)', () => {
     expect(
       checkCommandAllowlist('npm run lint -- src/a.ts', [wf('npm run lint')]).allowed,
+    ).toBe(true);
+    // `build` usually runs tsc, which ignores tsconfig.json when given files.
+    expect(checkCommandAllowlist('npm run build src/a.ts', [wf('npm run build')]).allowed).toBe(
+      false,
+    );
+    expect(checkCommandAllowlist('npm run build', [wf('npm run build')]).allowed).toBe(true);
+    // `unit` usually runs a test runner, which may import any file it is given.
+    expect(
+      checkCommandAllowlist('npm run unit -- scripts/release.cjs', [wf('npm run unit')]).allowed,
+    ).toBe(false);
+    expect(
+      checkCommandAllowlist('npm run unit -- test/a.test.js', [wf('npm run unit')]).allowed,
     ).toBe(true);
   });
 
@@ -535,11 +550,23 @@ describe('[F5] test-name filter flags are refused unless the CI command has them
     ).toBe(false);
   });
 
-  it('does not touch the pytest marker flag or unrelated flags', () => {
+  it('treats the pytest marker flag as a filter and leaves unrelated flags alone', () => {
     const cwd = createRepo(['tests/test_a.py']);
-    expect(allowed('pytest -m unit tests/test_a.py', WORKFLOWS, cwd)).toBe(true);
+    // `-m fast` can leave out a failing unmarked test and still exit 0.
+    expect(allowed('pytest -m unit tests/test_a.py', WORKFLOWS, cwd)).toBe(false);
+    expect(allowed('pytest -m unit tests/test_a.py', [wf('pytest -m unit')], cwd)).toBe(true);
+    expect(allowed('pytest -m other tests/test_a.py', [wf('pytest -m unit')], cwd)).toBe(false);
     expect(allowed('pytest --verbose tests/test_a.py', WORKFLOWS, cwd)).toBe(true);
   });
+
+  it.each(['--lf', '--last-failed', '--sw', '--stepwise'])(
+    'refuses pytest %s unless the CI command has it (it skips tests that passed before)',
+    (flag) => {
+      const cwd = createRepo(['tests/test_a.py']);
+      expect(allowed(`pytest ${flag} tests/test_a.py`, WORKFLOWS, cwd)).toBe(false);
+      expect(allowed(`pytest ${flag} tests/test_a.py`, [wf(`pytest ${flag}`)], cwd)).toBe(true);
+    },
+  );
 });
 
 describe('[R1] vitest/jest positionals must look like test targets even without --passWithNoTests', () => {
@@ -664,6 +691,96 @@ describe('[D1] release, deploy and privileged commands are refused even when CI 
     'deno publish',
     'npx pkg-pr-new publish',
     'docker buildx build --push .',
+    // Deploy and cloud CLIs.
+    'npx wrangler deploy',
+    'wrangler pages deploy dist',
+    'npx vercel --prod',
+    'netlify deploy --prod',
+    'firebase deploy --only hosting',
+    'flyctl deploy',
+    'fly deploy',
+    'kubectl apply -f k8s/',
+    'helm upgrade --install app chart',
+    'terraform apply -auto-approve',
+    'tofu destroy',
+    'pulumi up --yes',
+    'npx cdk deploy',
+    'aws s3 sync dist s3://bucket',
+    'gcloud run deploy app',
+    'az webapp deploy',
+    // gh and git commands that write.
+    'gh pr comment 12 --body hi',
+    'gh pr create --fill',
+    'gh issue create --title x',
+    'gh api -X POST repos/o/r/issues',
+    'gh api --method=PATCH repos/o/r',
+    'gh api repos/o/r/issues -f title=x',
+    'gh api graphql -f query=mutation',
+    'gh secret set TOKEN',
+    'gh -R o/r pr view 1',
+    'git commit -am release',
+    'git clean -fdx',
+    'git reset --hard',
+    'git config --global user.name ci',
+    'git -C sub push',
+    // Release script names anywhere in the name, and scripts run by path.
+    'pnpm run ci:publish',
+    'npm run changeset:publish',
+    'npm run ci:release',
+    'yarn docs:deploy',
+    'npm run publishPackages',
+    'mvn -B deploy',
+    './gradlew publishToMavenCentral',
+    'npx nx run-many -t deploy',
+    './scripts/release.sh',
+    'bash scripts/deploy.sh',
+    'node scripts/publish.mjs',
+    'python3 scripts/release.py',
+    'uv run scripts/release.py',
+    // Quoted shell snippets.
+    'bash -c "npm publish"',
+    "sh -c 'cd pkg && npx semantic-release'",
+    // Other version bumps.
+    'npm version patch',
+    'npx changeset version',
+    // Short flags that are booleans for these tools, not test filters.
+    'make -k release',
+    'rake -t deploy',
+    './gradlew -t publish',
+    'npm -g publish',
+    'just -g deploy',
+    'bash -k scripts/release.sh',
+    'perl -t scripts/release.pl',
+    // Snippets: each clause is its own command, and inner quotes do not hide words.
+    "sh -c 'cd pkg && ./scripts/release.sh'",
+    "bash -c 'set -e; ./scripts/deploy.sh'",
+    'sh -c \'npm "publish"\'',
+    'sh -c \'git "push" origin main\'',
+    // Version-pinned packages.
+    'npx wrangler@3 deploy',
+    'npx vercel@latest --prod',
+    'npx semantic-release@24',
+    'npx @vscode/vsce@2 publish',
+    // Target flags with `=` values, and targets after `--`.
+    'npx nx run-many --target=deploy',
+    'npx nx run-many --targets=build,deploy',
+    'npx nx run-many -t=deploy',
+    'make -- release',
+    // Runner flags with values before the script.
+    'uv run --group dev scripts/release.py',
+    'pnpm --filter app exec scripts/deploy.sh',
+    'node -r dotenv/config scripts/release.js',
+    'uv run --only-group dev scripts/release.py',
+    // Shell -o values and inline env assignments before the script.
+    'bash -euo pipefail scripts/deploy.sh',
+    'bash -o pipefail ./scripts/release.sh',
+    "bash -euo pipefail -c './scripts/release.sh'",
+    "sh -c 'NODE_ENV=production ./scripts/release.sh'",
+    // turbo package-scoped tasks.
+    'npx turbo run web#deploy',
+    'npx turbo run @org/web#deploy',
+    'npx nx run @org/web:deploy',
+    'git -C --grep=x push',
   ];
 
   it.each(REFUSED)('refuses %s even when the CI workflow runs it verbatim', (command) => {
@@ -687,8 +804,67 @@ describe('[D1] release, deploy and privileged commands are refused even when CI 
     'npx changeset status',
     'cargo test',
     'docker build .',
+    // Filter values and paths that merely contain a release or tool word.
+    'npm test -- --grep publish',
+    'npx vitest run -t publish',
+    'npx vitest run -t "release flow"',
+    'pytest -k deploy',
+    'npx vitest run test/sudo',
+    'pnpm --filter release-tools test',
+    // Read-only gh and git commands.
+    'gh pr view 12 --json title',
+    'gh pr checks 12',
+    'gh api repos/o/r/pulls',
+    'gh api -X GET repos/o/r/issues -f per_page=100',
+    'git status --porcelain',
+    'git -C sub diff --exit-code',
+    'git fetch --depth=1 origin main',
+    'helm lint chart',
+    'terraform validate',
+    'terraform fmt -check',
+    'firebase emulators:exec "npm test"',
+    'npx eslint src/deploy.ts',
+    'npx -y eslint src/deploy.ts',
+    'make -k test',
+    "sh -c 'npm test && echo publish'",
+    // Workspace names and test filters that happen to name a tool.
+    'pnpm --filter @org/aws test',
+    'npm --workspace vercel test',
+    'pytest -m "not aws"',
+    'pytest -k="not aws"',
+    'npx vitest run --testNamePattern="runs npm publish"',
+    'npx mocha --grep="handles git push"',
   ])('still allows %s', (command) => {
-    const cwd = createRepo(['test/release.test.ts', 'tests/test_publish.py']);
+    const cwd = createRepo([
+      'test/release.test.ts',
+      'tests/test_publish.py',
+      'test/sudo/a.test.ts',
+      'src/deploy.ts',
+      'chart/Chart.yaml',
+    ]);
     expect(allowed(command, [wf(command), wf('npx vitest run'), wf('pytest')], cwd)).toBe(true);
+  });
+});
+
+describe('[N3] package scripts that wrap file-executing test runners', () => {
+  it.each([
+    ['mocha', 'mocha'],
+    ['mocha with flags', 'mocha --require test/support/env --reporter spec'],
+    ['ava', 'ava --verbose'],
+    ['tape', 'tape test/*.js'],
+    ['node --test', 'node --test'],
+    ['node flags then --test', 'node --experimental-vm-modules --test test/'],
+    ['node flag values then --test', 'node --import tsx --test'],
+    ['node -r then --test', 'node -r ./register.js --test'],
+    ['quoted node --test', 'concurrently "node --test" "npm run lint"'],
+    ['nested', 'npm run mocha-run'],
+  ])('only lets test-like positionals through to a script that runs %s', (_label, body) => {
+    const cwd = createPackageRepo(scripts({ unit: body, 'mocha-run': 'mocha' }), [
+      'scripts/release.cjs',
+      'test/a.test.js',
+    ]);
+    const baselines = [wf('npm run unit')];
+    expect(allowed('npm run unit -- scripts/release.cjs', baselines, cwd)).toBe(false);
+    expect(allowed('npm run unit -- test/a.test.js', baselines, cwd)).toBe(true);
   });
 });

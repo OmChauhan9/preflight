@@ -5,7 +5,7 @@ import {
   checkCommandAllowlist,
   DEFAULT_MAX_COMMANDS,
   extractCommandSignature,
-  maxCommandsExceededReason,
+  planCommands,
   tokenizeCommand,
   type VerifyWorkflowCommand,
 } from '../verify/index.js';
@@ -558,10 +558,12 @@ export function assessCatchability(
 }
 
 /**
- * Splits proposed commands the way `runVerify` would treat them: duplicates (same text, or
- * the same binary, arguments and directory) are skipped, allowlist refusals are refused, and
- * allowed commands beyond {@link DEFAULT_MAX_COMMANDS} are refused with the verify stage's
- * cap reason. `allowed` is exactly what `check` would execute, in proposal order.
+ * Splits proposed commands with the same {@link planCommands} that `runVerify` uses:
+ * duplicates are skipped, allowlist refusals are refused, and allowed commands beyond
+ * {@link DEFAULT_MAX_COMMANDS} are refused with the cap reason and marked `overCap`.
+ * Bench has no repository checkout, so the allowlist cannot read package.json or the
+ * disk: it guesses a package script's kind from its name (`build` is treated as tsc,
+ * `test`/`unit` as a test runner), and scoped paths are not checked for existence.
  */
 export function selectExecutedCommands(
   commands: readonly string[],
@@ -569,35 +571,16 @@ export function selectExecutedCommands(
 ): { allowed: string[]; refused: BenchRefusedCommand[] } {
   const allowed: string[] = [];
   const refused: BenchRefusedCommand[] = [];
-  const seenCommands = new Set<string>();
-  const seenExecutions = new Set<string>();
-  for (const command of commands) {
-    const normalized = command.trim();
-    if (seenCommands.has(normalized)) {
-      continue;
+  for (const planned of planCommands(commands, workflowCommands, {
+    maxCommands: DEFAULT_MAX_COMMANDS,
+  })) {
+    if (planned.kind === 'execute') {
+      allowed.push(planned.command);
+    } else if (planned.overCap) {
+      refused.push({ command: planned.command, reason: planned.reason, overCap: true });
+    } else {
+      refused.push({ command: planned.command, reason: planned.reason });
     }
-    seenCommands.add(normalized);
-
-    const decision = checkCommandAllowlist(command, workflowCommands);
-    if (!decision.allowed) {
-      refused.push({ command, reason: decision.reason });
-      continue;
-    }
-    const executionKey = JSON.stringify([
-      decision.workingDirectory ?? '',
-      decision.binary,
-      ...decision.args,
-    ]);
-    if (seenExecutions.has(executionKey)) {
-      continue;
-    }
-    seenExecutions.add(executionKey);
-
-    if (allowed.length >= DEFAULT_MAX_COMMANDS) {
-      refused.push({ command, reason: maxCommandsExceededReason(DEFAULT_MAX_COMMANDS) });
-      continue;
-    }
-    allowed.push(command);
   }
   return { allowed, refused };
 }
@@ -826,7 +809,7 @@ export function aggregateBenchMetrics(
       }
     }
 
-    allowlistRefusals += result.refusedCommands.length;
+    allowlistRefusals += result.refusedCommands.filter((item) => item.overCap !== true).length;
     if (result.error !== null) {
       errors += 1;
       continue;

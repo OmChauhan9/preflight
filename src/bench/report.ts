@@ -81,7 +81,7 @@ function honestyNote(report: BenchReport): string {
     '>',
     '> `Caught` requires proposing a command that the real allowlist permits AND that equals (or is a legal scoping of) the case\'s `failing_command`. Failing cases whose `failing_command` is not a workflow `run:` step (for example, it is run by a workflow action such as `pre-commit/action`) cannot be caught by any allowlisted command: they are **uncatchable by design**, listed separately below and excluded from the recall denominator. A **false alarm** is a passing PR on which the model reported at least one `likely_failures` entry (a claim-based flag, independent of the commands it proposed). `Target Hit` is a diagnostic. Like `check`, at most ' +
       String(DEFAULT_MAX_COMMANDS) +
-      ' allowed commands per case are scored (the first ones proposed; later ones count as refused). The no-LLM baseline (propose the first ' +
+      ' allowed commands per case are scored (the first ones proposed; later ones are listed as refused with the cap reason but not counted in allowlist_refusals). The no-LLM baseline (propose the first ' +
       String(DEFAULT_MAX_COMMANDS) +
       ' allowlisted workflow commands in file order, flag every changed file) is scored by the identical scorer so the model can be compared against the trivial strategy.',
   ].join('\n');
