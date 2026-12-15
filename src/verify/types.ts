@@ -63,10 +63,17 @@ export interface CommandCheckResult {
 
 export type VerifyVerdict = 'passed' | 'failed' | 'no_checks_run';
 
+/**
+ * `passed` carries "these checks passed, but some ran zero tests" when at least one check
+ * passed and another exited 0 without running a test. `no_checks_run` carries "checks ran
+ * but no tests were executed" when checks ran and every one of them ran zero tests.
+ */
 export type VerifyVerdictMessage =
   | 'these checks passed'
+  | 'these checks passed, but some ran zero tests'
   | 'these checks failed'
-  | 'no allowlisted checks were executed';
+  | 'no allowlisted checks were executed'
+  | 'checks ran but no tests were executed';
 
 export interface RefusedCommand {
   command: string;

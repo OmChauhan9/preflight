@@ -257,45 +257,20 @@ function parseTimeoutMs(rawValue: string, io: CliIo): number | null {
   return Math.max(1, Math.round(seconds * 1000));
 }
 
-function parseBenchStatus(
+/** `rawValue` (trimmed, lower-cased) when it is one of `choices`; otherwise an error and null. */
+function parseChoice<T extends string>(
   rawValue: string,
+  flagName: string,
+  choices: readonly T[],
   io: CliIo,
-): BenchStatusFilter | null {
+): T | null {
   const normalized = rawValue.trim().toLowerCase();
-  if (
-    normalized === 'fail' ||
-    normalized === 'pass' ||
-    normalized === 'all'
-  ) {
-    return normalized;
+  const match = choices.find((choice) => choice === normalized);
+  if (match !== undefined) {
+    return match;
   }
   io.stderr(
-    `Invalid value for --status: "${rawValue}". Expected one of: ${VALID_BENCH_STATUSES.join(', ')}.`,
-  );
-  return null;
-}
-
-function parseBenchBaseline(
-  rawValue: string,
-  io: CliIo,
-): BenchCommandSource | null {
-  const normalized = rawValue.trim().toLowerCase();
-  if (normalized === 'workflows' || normalized === 'table') {
-    return normalized;
-  }
-  io.stderr(
-    `Invalid value for --baseline: "${rawValue}". Expected one of: ${VALID_BENCH_BASELINES.join(', ')}.`,
-  );
-  return null;
-}
-
-function parseBenchLanguage(rawValue: string, io: CliIo): string | null {
-  const normalized = rawValue.trim().toLowerCase();
-  if ((VALID_BENCH_LANGUAGES as readonly string[]).includes(normalized)) {
-    return normalized;
-  }
-  io.stderr(
-    `Invalid value for --language: "${rawValue}". Expected one of: ${VALID_BENCH_LANGUAGES.join(', ')}.`,
+    `Invalid value for ${flagName}: "${rawValue}". Expected one of: ${choices.join(', ')}.`,
   );
   return null;
 }
@@ -531,7 +506,7 @@ function parseCliArgs(
       if (!read.ok) {
         return null;
       }
-      const status = parseBenchStatus(read.value, io);
+      const status = parseChoice(read.value, '--status', VALID_BENCH_STATUSES, io);
       if (status === null) {
         return null;
       }
@@ -545,7 +520,7 @@ function parseCliArgs(
       if (!read.ok) {
         return null;
       }
-      const language = parseBenchLanguage(read.value, io);
+      const language = parseChoice(read.value, '--language', VALID_BENCH_LANGUAGES, io);
       if (language === null) {
         return null;
       }
@@ -597,7 +572,7 @@ function parseCliArgs(
       if (!read.ok) {
         return null;
       }
-      const baseline = parseBenchBaseline(read.value, io);
+      const baseline = parseChoice(read.value, '--baseline', VALID_BENCH_BASELINES, io);
       if (baseline === null) {
         return null;
       }

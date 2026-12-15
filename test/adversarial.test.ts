@@ -1376,7 +1376,7 @@ describe('Scenario 8: Phase 5 security hardening regressions', () => {
       ).allowed,
     ).toBe(true);
     expect(
-      checkCommandAllowlist('pytest -m unit tests/test_a.py', workflows).allowed,
+      checkCommandAllowlist('pytest tests/test_a.py', workflows).allowed,
     ).toBe(true);
     expect(
       checkCommandAllowlist('npm test -- test/foo.test.ts', workflows).allowed,

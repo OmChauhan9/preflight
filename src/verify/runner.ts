@@ -24,7 +24,8 @@ const STRIPPED_CHILD_ENV_SET: ReadonlySet<string> = new Set(
   STRIPPED_CHILD_ENV_KEYS,
 );
 
-function buildSanitizedChildEnv(
+/** The environment without the LLM API keys in {@link STRIPPED_CHILD_ENV_KEYS}. */
+export function buildSanitizedChildEnv(
   sourceEnv: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
   const sanitized: NodeJS.ProcessEnv = {};

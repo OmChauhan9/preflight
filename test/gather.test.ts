@@ -1199,6 +1199,7 @@ describe('git diff collection & gatherContext', () => {
     // Flags that keep `git diff` output independent of user git config ([C9]).
     const neutralFlags = [
       '--no-color',
+      '--no-relative',
       '--no-ext-diff',
       '--no-textconv',
       '--src-prefix=a/',

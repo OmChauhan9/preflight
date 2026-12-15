@@ -123,6 +123,17 @@ describe('[R1] runVerify does not count a zero-test run as a pass', () => {
     expect(result.results[0]?.exitCode).toBe(0);
     expect(result.verdict).toBe('no_checks_run');
     expect(result.verdict).not.toBe('passed');
+    // The command did run, so the message must not say nothing was executed.
+    expect(result.verdictMessage).toBe('checks ran but no tests were executed');
+  });
+
+  it('says nothing was executed only when nothing was', async () => {
+    const result = await runVerify(['rm -rf /'], workflows, {
+      cwd: process.cwd(),
+      spawnCommand: fakeSpawn({}),
+    });
+    expect(result.verdict).toBe('no_checks_run');
+    expect(result.verdictMessage).toBe('no allowlisted checks were executed');
   });
 
   it('keeps passed when another command really passed, but marks the zero-test one', async () => {
@@ -136,6 +147,8 @@ describe('[R1] runVerify does not count a zero-test run as a pass', () => {
     );
     expect(result.results.map((r) => r.status)).toEqual(['no_tests_ran', 'passed']);
     expect(result.verdict).toBe('passed');
+    // A passing lint must not hide that the test command ran zero tests.
+    expect(result.verdictMessage).toBe('these checks passed, but some ran zero tests');
   });
 
   it('still reports failed when something failed', async () => {
@@ -156,6 +169,7 @@ describe('[R1] runVerify does not count a zero-test run as a pass', () => {
     });
     expect(result.results[0]?.status).toBe('passed');
     expect(result.verdict).toBe('passed');
+    expect(result.verdictMessage).toBe('these checks passed');
   });
 });
 

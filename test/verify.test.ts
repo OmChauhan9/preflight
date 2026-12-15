@@ -588,7 +588,7 @@ describe('checkCommandAllowlist', () => {
     }
   });
 
-  it('[M2-Fix-1] refuses -v version-exit-0 bypass and weakening/tool-mismatched flags while keeping pytest -m and --verbose', () => {
+  it('[M2-Fix-1] refuses -v version-exit-0 bypass and weakening/tool-mismatched flags while keeping --verbose', () => {
     const workflows = [
       wf('node --test'),
       wf('npm test'),
@@ -644,17 +644,21 @@ describe('checkCommandAllowlist', () => {
       expect(checkCommandAllowlist(candidate, workflows).allowed).toBe(false);
     }
 
-    // Legitimate flags remain allowed
+    // pytest -m selects tests by marker, so it is a test filter: refused unless CI has it.
     expect(
       checkCommandAllowlist('pytest -m unit tests/test_a.py', workflows).allowed,
-    ).toBe(true);
+    ).toBe(false);
     expect(
       checkCommandAllowlist('python -m pytest -m unit tests/test_a.py', workflows)
         .allowed,
-    ).toBe(true);
+    ).toBe(false);
     expect(
       checkCommandAllowlist('uv run pytest -m unit tests/test_a.py', workflows)
         .allowed,
+    ).toBe(false);
+    // Legitimate flags remain allowed
+    expect(
+      checkCommandAllowlist('python -m pytest tests/test_a.py', workflows).allowed,
     ).toBe(true);
     expect(
       checkCommandAllowlist('pytest --verbose tests/test_a.py', workflows).allowed,

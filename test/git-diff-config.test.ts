@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -39,6 +39,7 @@ afterEach(() => {
 
 const REQUIRED_DIFF_FLAGS = [
   '--no-color',
+  '--no-relative',
   '--no-ext-diff',
   '--no-textconv',
   '--src-prefix=a/',
@@ -106,5 +107,23 @@ describe('[C9] git diff output does not depend on user git config', () => {
     const configured = collectGitDiff({ cwd: dir, baseRef: 'main' });
 
     expect(configured).toEqual(baseline);
+  });
+
+  it('keeps full paths and other directories under diff.relative when run from a subdirectory', () => {
+    const dir = createRepo();
+    mkdirSync(join(dir, 'packages', 'web'), { recursive: true });
+    mkdirSync(join(dir, 'packages', 'api'), { recursive: true });
+    writeFileSync(join(dir, 'packages', 'web', 'w.txt'), 'web\n', 'utf8');
+    writeFileSync(join(dir, 'packages', 'api', 'a.txt'), 'api\n', 'utf8');
+    runGit(dir, ['add', '.']);
+    runGit(dir, ['commit', '-q', '-m', 'packages']);
+    writeFileSync(join(dir, 'packages', 'web', 'w.txt'), 'web\nchanged\n', 'utf8');
+    writeFileSync(join(dir, 'packages', 'api', 'a.txt'), 'api\nchanged\n', 'utf8');
+    runGit(dir, ['config', 'diff.relative', 'true']);
+
+    const result = collectGitDiff({ cwd: join(dir, 'packages', 'web'), baseRef: 'main' });
+
+    expect(result.changedFiles.sort()).toEqual(['packages/api/a.txt', 'packages/web/w.txt']);
+    expect(result.diff).toContain('diff --git a/packages/api/a.txt b/packages/api/a.txt');
   });
 });

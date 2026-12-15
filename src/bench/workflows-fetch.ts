@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { buildSanitizedChildEnv } from '../verify/runner.js';
 
 /**
  * Fetches a repository's `.github/workflows/*.yml` files at an exact commit with read-only
@@ -101,7 +102,13 @@ export const defaultGhExec: GhExecFn = (args) =>
     execFile(
       'gh',
       [...args],
-      { encoding: 'utf8', maxBuffer: GH_MAX_BUFFER_BYTES, timeout: GH_TIMEOUT_MS },
+      {
+        encoding: 'utf8',
+        maxBuffer: GH_MAX_BUFFER_BYTES,
+        timeout: GH_TIMEOUT_MS,
+        // gh needs its own login, never the LLM API keys.
+        env: buildSanitizedChildEnv(),
+      },
       (error, stdout, stderr) => {
         if (error === null) {
           resolve(stdout);

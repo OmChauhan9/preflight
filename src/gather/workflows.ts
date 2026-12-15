@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
-import { workingDirectoryAfterCommand } from '../verify/allowlist.js';
+import { workingDirectoryAfterCommand } from '../verify/working-directory.js';
 import type { WorkflowCommand } from './types.js';
 
 const POSIX_SHELL_NAMES = new Set(['sh', 'bash', 'dash', 'ash', 'ksh', 'zsh']);
@@ -325,18 +325,17 @@ interface RunDefaults {
   workingDirectory: string | undefined;
 }
 
-interface StepScope {
+interface StepScope extends RunDefaults {
   file: string;
   job: string;
-  shell: string | undefined;
-  workingDirectory: string | undefined;
 }
 
 function isYamlMap(value: unknown): value is YamlMap {
   return Object.prototype.toString.call(value) === '[object Object]';
 }
 
-function own(map: YamlMap, key: string): unknown {
+/** `map[key]` when the key is the map's own property (never an inherited one). */
+function getOwn(map: YamlMap, key: string): unknown {
   return Object.hasOwn(map, key) ? map[key] : undefined;
 }
 
@@ -366,7 +365,7 @@ function readRunDefaults(defaults: unknown): RunDefaults | Invalid {
     return INVALID;
   }
 
-  const run = own(defaults, 'run');
+  const run = getOwn(defaults, 'run');
   if (run === undefined || run === null) {
     return none;
   }
@@ -374,8 +373,8 @@ function readRunDefaults(defaults: unknown): RunDefaults | Invalid {
     return INVALID;
   }
 
-  const shell = optionalString(own(run, 'shell'));
-  const workingDirectory = optionalString(own(run, 'working-directory'));
+  const shell = optionalString(getOwn(run, 'shell'));
+  const workingDirectory = optionalString(getOwn(run, 'working-directory'));
   if (shell === INVALID || workingDirectory === INVALID) {
     return INVALID;
   }
@@ -389,14 +388,14 @@ function commandsForStep(step: unknown, scope: StepScope): WorkflowCommand[] {
 
   // A step without `run:` (for example `uses:`) has nothing to extract, and a `run:` that is
   // not a string is not something we can split, so both yield no commands.
-  const run = own(step, 'run');
+  const run = getOwn(step, 'run');
   if (typeof run !== 'string') {
     return [];
   }
 
-  const stepName = optionalName(own(step, 'name'));
-  const stepShell = optionalString(own(step, 'shell'));
-  const stepWorkingDirectory = optionalString(own(step, 'working-directory'));
+  const stepName = optionalName(getOwn(step, 'name'));
+  const stepShell = optionalString(getOwn(step, 'shell'));
+  const stepWorkingDirectory = optionalString(getOwn(step, 'working-directory'));
   if (stepName === INVALID || stepShell === INVALID || stepWorkingDirectory === INVALID) {
     return [];
   }
@@ -441,15 +440,15 @@ function commandsForJob(
     return [];
   }
 
-  const steps = own(job, 'steps');
+  const steps = getOwn(job, 'steps');
   if (!Array.isArray(steps)) {
     return [];
   }
 
-  const defaults = readRunDefaults(own(job, 'defaults'));
+  const defaults = readRunDefaults(getOwn(job, 'defaults'));
   // `working-directory` directly on a job is not a GitHub Actions key, but it has always been
   // honoured here; `defaults.run.working-directory` wins when both are present.
-  const jobWorkingDirectory = optionalString(own(job, 'working-directory'));
+  const jobWorkingDirectory = optionalString(getOwn(job, 'working-directory'));
   if (defaults === INVALID || jobWorkingDirectory === INVALID) {
     return [];
   }
@@ -483,8 +482,8 @@ export function parseWorkflowYaml(file: string, content: string): WorkflowComman
     return [];
   }
 
-  const workflowDefaults = readRunDefaults(own(document, 'defaults'));
-  const jobs = own(document, 'jobs');
+  const workflowDefaults = readRunDefaults(getOwn(document, 'defaults'));
+  const jobs = getOwn(document, 'jobs');
   if (workflowDefaults === INVALID || !isYamlMap(jobs)) {
     return [];
   }
