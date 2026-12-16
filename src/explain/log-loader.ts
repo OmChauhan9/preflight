@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { redactSecrets } from '../clients/http.js';
+import { buildSanitizedChildEnv } from '../verify/runner.js';
 import type { GitHubLogTarget, LoadCiLogOptions } from './types.js';
 
 export const DEFAULT_MAX_LOG_CHARS = 24_000;
@@ -203,8 +204,10 @@ function extractProcessErrorMessage(error: unknown): string {
 
 function execGhApi(args: string[], contextDescription: string): string {
   try {
+    // gh needs no LLM API key, so it gets the same key-free environment as verify commands.
     return execFileSync('gh', args, {
       encoding: 'utf8',
+      env: buildSanitizedChildEnv(),
       maxBuffer: DEFAULT_GH_MAX_BUFFER,
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
